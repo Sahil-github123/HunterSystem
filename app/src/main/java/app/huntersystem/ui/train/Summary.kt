@@ -1,0 +1,221 @@
+package app.huntersystem.ui.train
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import app.huntersystem.AppContainer
+import app.huntersystem.data.SessionDetail
+import app.huntersystem.data.SessionItem
+import app.huntersystem.domain.CalorieCalculator
+import app.huntersystem.domain.Routines
+import app.huntersystem.domain.SetLog
+import app.huntersystem.domain.TrackingMode
+import app.huntersystem.ui.components.Fmt
+import app.huntersystem.ui.components.StatBlock
+import app.huntersystem.ui.components.SystemPanel
+import app.huntersystem.ui.nav.hunterViewModel
+import app.huntersystem.ui.theme.HunterColors
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class SummaryViewModel(private val c: AppContainer, private val sessionId: Long) : ViewModel() {
+    val detail: StateFlow<Loaded<SessionDetail?>?> = c.workouts.detail(sessionId).map { Loaded(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun delete(onDone: () -> Unit) = viewModelScope.launch {
+        c.workouts.delete(sessionId)
+        onDone()
+    }
+}
+
+/** Finish summary (justFinished = true) or a past workout opened from history. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SummaryScreen(sessionId: Long, justFinished: Boolean, onClose: () -> Unit) {
+    val vm = hunterViewModel(key = "summary_$sessionId") { SummaryViewModel(it, sessionId) }
+    val loaded by vm.detail.collectAsStateWithLifecycle()
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (justFinished) "Workout complete" else "Workout") },
+                navigationIcon = {
+                    IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                },
+                actions = {
+                    if (!justFinished) {
+                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, contentDescription = "Delete workout") }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+        bottomBar = {
+            if (justFinished) {
+                Button(
+                    onClick = onClose,
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(52.dp),
+                ) { Text("Done") }
+            }
+        },
+    ) { padding ->
+        val l = loaded
+        if (l == null || deleting) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            return@Scaffold
+        }
+        val d = l.value
+        if (d == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { Text("This workout no longer exists.") }
+            return@Scaffold
+        }
+        val totals = d.totals
+        val durationSec = (((d.session.endedAt ?: d.session.startedAt) - d.session.startedAt) / 1000).toInt()
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                SystemPanel(title = if (justFinished) "Quest complete" else Fmt.dayTime(d.session.startedAt), accent = HunterColors.MonarchViolet) {
+                    if (justFinished) {
+                        Text(Fmt.dayTime(d.session.startedAt), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        StatBlock("kcal (est.)", Fmt.kcal(totals.kcal), valueColor = HunterColors.Warning)
+                        StatBlock("duration", Fmt.duration(durationSec))
+                        StatBlock("sets", totals.doneSets.toString())
+                    }
+                    val extra = buildList {
+                        if (totals.volumeKg > 0) add("${Fmt.num(totals.volumeKg)} kg volume")
+                        if (totals.reps > 0) add("${totals.reps} reps")
+                        if (totals.holdSec > 0) add("${Fmt.duration(totals.holdSec)} held")
+                        if (totals.cardioSec > 0) add("${Fmt.duration(totals.cardioSec)} cardio")
+                        if (totals.distanceKm > 0) add("${Fmt.km(totals.distanceKm)} km")
+                    }
+                    if (extra.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(extra.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Volume = kg × reps for weighted sets. Calories use your weight at the time (${Fmt.num(d.session.bodyWeightKg)} kg).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            items(d.items, key = { it.itemId }) { item -> SummaryExercise(item, d.session.bodyWeightKg) }
+            item {
+                val steps = Routines.coolDownFor(d.musclesWorked)
+                SystemPanel(title = "Cool-down · matched to today") {
+                    steps.forEachIndexed { i, step ->
+                        Row(Modifier.padding(vertical = 4.dp)) {
+                            Text("${i + 1}.", modifier = Modifier.width(24.dp), color = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f)) {
+                                Row {
+                                    Text(step.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                    Text(step.amount, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                }
+                                Text(step.cue, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this workout?") },
+            text = { Text("It will be removed from your history. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    deleting = true
+                    vm.delete(onClose)
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun SummaryExercise(item: SessionItem, weightKg: Double) {
+    val done = item.sets.filter { it.log.done }
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(item.exercise.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(
+                    "${Fmt.kcal(CalorieCalculator.exerciseKcal(item.toLog(), weightKg))} kcal",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = HunterColors.Warning,
+                )
+            }
+            Text(
+                done.joinToString("   ") { describe(item.exercise.mode, it.log) },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+fun describe(mode: TrackingMode, s: SetLog): String = when (mode) {
+    TrackingMode.REPS -> "${s.reps}"
+    TrackingMode.WEIGHT_REPS -> "${Fmt.num(s.weightKg)}kg×${s.reps}"
+    TrackingMode.HOLD -> "${s.durationSec}s"
+    TrackingMode.DURATION -> Fmt.duration(s.durationSec)
+    TrackingMode.DURATION_DISTANCE ->
+        if (s.distanceKm > 0) "${Fmt.duration(s.durationSec)}, ${Fmt.km(s.distanceKm)} km" else Fmt.duration(s.durationSec)
+}
