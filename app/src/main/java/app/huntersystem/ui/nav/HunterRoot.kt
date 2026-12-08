@@ -138,7 +138,14 @@ fun HunterRoot() {
                     onOpenSession = { nav.navigate(Routes.summary(it, false)) },
                 )
             }
-            composable(Routes.PROFILE) { ProfileScreen() }
+            composable(Routes.PROFILE) {
+                ProfileScreen(onDataReset = { hasProfile ->
+                    // Start over from a clean back stack so no screen keeps showing replaced data.
+                    nav.navigate(if (hasProfile) Routes.TODAY else Routes.ONBOARDING) {
+                        popUpTo(nav.graph.id) { inclusive = true }
+                    }
+                })
+            }
             composable(Routes.SESSION) {
                 SessionScreen(
                     editId = null,

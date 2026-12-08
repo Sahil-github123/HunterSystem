@@ -217,3 +217,152 @@ interface TrackerDao {
     @Query("SELECT DISTINCT epochDay FROM sleep_log")
     fun observeSleepDays(): Flow<List<Long>>
 }
+
+/** Whole-database jobs: backup export/import, delete-all and the 12-month roll-up. */
+@Dao
+abstract class MaintenanceDao {
+    // ---------------------------------------------------------------- read everything (export)
+    @Query("SELECT * FROM profile") abstract suspend fun allProfiles(): List<ProfileEntity>
+    @Query("SELECT * FROM baseline") abstract suspend fun allBaselines(): List<BaselineEntity>
+    @Query("SELECT * FROM workout_session") abstract suspend fun allSessions(): List<SessionEntity>
+    @Query("SELECT * FROM session_exercise") abstract suspend fun allItems(): List<SessionExerciseEntity>
+    @Query("SELECT * FROM exercise_set") abstract suspend fun allSets(): List<SetEntity>
+    @Query("SELECT * FROM favourite") abstract suspend fun allFavourites(): List<FavouriteEntity>
+    @Query("SELECT * FROM custom_exercise") abstract suspend fun allCustomExercises(): List<CustomExerciseEntity>
+    @Query("SELECT * FROM food") abstract suspend fun allFoods(): List<FoodEntity>
+    @Query("SELECT * FROM food_log") abstract suspend fun allFoodLog(): List<FoodLogEntity>
+    @Query("SELECT * FROM water_log") abstract suspend fun allWater(): List<WaterLogEntity>
+    @Query("SELECT * FROM sleep_log") abstract suspend fun allSleep(): List<SleepLogEntity>
+    @Query("SELECT * FROM weekly_summary ORDER BY weekStart") abstract suspend fun allSummaries(): List<WeeklySummaryEntity>
+
+    @Transaction
+    open suspend fun snapshot(exportedAt: Long, dbVersion: Int): BackupFile = BackupFile(
+        exportedAt = exportedAt,
+        dbVersion = dbVersion,
+        profile = allProfiles(),
+        baselines = allBaselines(),
+        sessions = allSessions(),
+        sessionExercises = allItems(),
+        sets = allSets(),
+        favourites = allFavourites(),
+        customExercises = allCustomExercises(),
+        foods = allFoods(),
+        foodLog = allFoodLog(),
+        water = allWater(),
+        sleep = allSleep(),
+        weeklySummaries = allSummaries(),
+    )
+
+    // ---------------------------------------------------------------- insert (import)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertProfiles(e: List<ProfileEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertBaselines(e: List<BaselineEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertSessions(e: List<SessionEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertItems(e: List<SessionExerciseEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertSets(e: List<SetEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertFavourites(e: List<FavouriteEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertCustomExercises(e: List<CustomExerciseEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertFoods(e: List<FoodEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertFoodLog(e: List<FoodLogEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertWater(e: List<WaterLogEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertSleep(e: List<SleepLogEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun upsertSummaries(e: List<WeeklySummaryEntity>)
+
+    // ---------------------------------------------------------------- delete everything
+    @Query("DELETE FROM exercise_set") abstract suspend fun clearSets()
+    @Query("DELETE FROM session_exercise") abstract suspend fun clearItems()
+    @Query("DELETE FROM workout_session") abstract suspend fun clearSessions()
+    @Query("DELETE FROM baseline") abstract suspend fun clearBaselines()
+    @Query("DELETE FROM profile") abstract suspend fun clearProfile()
+    @Query("DELETE FROM favourite") abstract suspend fun clearFavourites()
+    @Query("DELETE FROM custom_exercise") abstract suspend fun clearCustomExercises()
+    @Query("DELETE FROM food") abstract suspend fun clearFoods()
+    @Query("DELETE FROM food_log") abstract suspend fun clearFoodLog()
+    @Query("DELETE FROM water_log") abstract suspend fun clearWater()
+    @Query("DELETE FROM sleep_log") abstract suspend fun clearSleep()
+    @Query("DELETE FROM weekly_summary") abstract suspend fun clearSummaries()
+
+    @Transaction
+    open suspend fun deleteEverything() {
+        // Children before parents, so foreign keys are never violated.
+        clearSets()
+        clearItems()
+        clearSessions()
+        clearBaselines()
+        clearProfile()
+        clearFavourites()
+        clearCustomExercises()
+        clearFoods()
+        clearFoodLog()
+        clearWater()
+        clearSleep()
+        clearSummaries()
+    }
+
+    /** All-or-nothing: if any row fails (e.g. a broken file), the transaction rolls back and nothing changes. */
+    @Transaction
+    open suspend fun replaceEverything(b: BackupFile) {
+        deleteEverything()
+        insertProfiles(b.profile)
+        insertBaselines(b.baselines)
+        insertSessions(b.sessions)
+        insertItems(b.sessionExercises)
+        insertSets(b.sets)
+        insertFavourites(b.favourites)
+        insertCustomExercises(b.customExercises)
+        insertFoods(b.foods)
+        insertFoodLog(b.foodLog)
+        insertWater(b.water)
+        insertSleep(b.sleep)
+        upsertSummaries(b.weeklySummaries)
+    }
+
+    // ---------------------------------------------------------------- 12-month roll-up
+    @Query("SELECT * FROM workout_session WHERE status = 'DONE' AND epochDay < :cutoff")
+    abstract suspend fun oldSessions(cutoff: Long): List<SessionEntity>
+
+    @Transaction
+    @Query(
+        "SELECT * FROM session_exercise WHERE sessionId IN " +
+            "(SELECT id FROM workout_session WHERE status = 'DONE' AND epochDay < :cutoff)"
+    )
+    abstract suspend fun oldItems(cutoff: Long): List<SessionExerciseWithSets>
+
+    @Query("SELECT * FROM food_log WHERE epochDay < :cutoff") abstract suspend fun oldFoodLog(cutoff: Long): List<FoodLogEntity>
+    @Query("SELECT * FROM water_log WHERE epochDay < :cutoff") abstract suspend fun oldWater(cutoff: Long): List<WaterLogEntity>
+    @Query("SELECT * FROM sleep_log WHERE epochDay < :cutoff") abstract suspend fun oldSleep(cutoff: Long): List<SleepLogEntity>
+
+    @Query("SELECT * FROM weekly_summary WHERE weekStart IN (:weeks)")
+    abstract suspend fun summariesFor(weeks: List<Long>): List<WeeklySummaryEntity>
+
+    @Query(
+        "DELETE FROM exercise_set WHERE sessionExerciseId IN (SELECT se.id FROM session_exercise se " +
+            "JOIN workout_session s ON s.id = se.sessionId WHERE s.status = 'DONE' AND s.epochDay < :cutoff)"
+    )
+    abstract suspend fun deleteOldSets(cutoff: Long)
+
+    @Query(
+        "DELETE FROM session_exercise WHERE sessionId IN " +
+            "(SELECT id FROM workout_session WHERE status = 'DONE' AND epochDay < :cutoff)"
+    )
+    abstract suspend fun deleteOldItems(cutoff: Long)
+
+    @Query("DELETE FROM workout_session WHERE status = 'DONE' AND epochDay < :cutoff") abstract suspend fun deleteOldSessions(cutoff: Long)
+    @Query("DELETE FROM food_log WHERE epochDay < :cutoff") abstract suspend fun deleteOldFoodLog(cutoff: Long)
+    @Query("DELETE FROM water_log WHERE epochDay < :cutoff") abstract suspend fun deleteOldWater(cutoff: Long)
+    @Query("DELETE FROM sleep_log WHERE epochDay < :cutoff") abstract suspend fun deleteOldSleep(cutoff: Long)
+
+    /** Saves the week summaries and deletes the detail they replace, in one transaction. */
+    @Transaction
+    open suspend fun applyRollUp(cutoff: Long, summaries: List<WeeklySummaryEntity>) {
+        upsertSummaries(summaries)
+        deleteOldSets(cutoff)
+        deleteOldItems(cutoff)
+        deleteOldSessions(cutoff)
+        deleteOldFoodLog(cutoff)
+        deleteOldWater(cutoff)
+        deleteOldSleep(cutoff)
+    }
+
+    @Query("SELECT * FROM weekly_summary ORDER BY weekStart")
+    abstract fun observeSummaries(): Flow<List<WeeklySummaryEntity>>
+}

@@ -2,13 +2,18 @@ package app.huntersystem
 
 import android.app.Application
 import android.content.Context
+import app.huntersystem.data.DataRepository
 import app.huntersystem.data.DayMark
 import app.huntersystem.data.ExerciseRepository
 import app.huntersystem.data.HunterDatabase
 import app.huntersystem.data.ProfileRepository
 import app.huntersystem.data.TrackerRepository
 import app.huntersystem.data.WorkoutRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 
 class HunterApp : Application() {
@@ -18,7 +23,11 @@ class HunterApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // Roll detail older than 12 months into weekly summaries. Cheap when there is nothing to do.
+        appScope.launch { runCatching { container.data.rollUpOld() } }
     }
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 }
 
 /** Simple manual dependency wiring: one database, one instance of each repository. */
@@ -29,6 +38,7 @@ class AppContainer(context: Context) {
     val workouts = WorkoutRepository(db.workoutDao(), exercises, profiles)
 
     val trackers = TrackerRepository(context, db.trackerDao(), db.extrasDao(), db.profileDao(), workouts)
+    val data = DataRepository(db.maintenanceDao(), exercises)
 
     /** Per-day markers for the calendar: workouts plus any tracker entries. */
     val dayMarks: Flow<Map<Long, DayMark>> = combine(

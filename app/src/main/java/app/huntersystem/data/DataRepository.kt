@@ -1,0 +1,216 @@
+package app.huntersystem.data
+
+import app.huntersystem.domain.Retention
+import app.huntersystem.domain.Routines
+import app.huntersystem.domain.SessionFacts
+import app.huntersystem.domain.SleepResult
+import app.huntersystem.domain.SleepRules
+import app.huntersystem.domain.TrackingMode
+import app.huntersystem.domain.WeekSummary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.time.Instant
+import java.time.ZoneId
+
+/** Everything in the database, as one JSON file. Unknown fields are ignored on import, so newer files stay readable. */
+@Serializable
+data class BackupFile(
+    val app: String = APP_TAG,
+    val format: Int = FORMAT,
+    val dbVersion: Int,
+    val exportedAt: Long,
+    val profile: List<ProfileEntity> = emptyList(),
+    val baselines: List<BaselineEntity> = emptyList(),
+    val sessions: List<SessionEntity> = emptyList(),
+    val sessionExercises: List<SessionExerciseEntity> = emptyList(),
+    val sets: List<SetEntity> = emptyList(),
+    val favourites: List<FavouriteEntity> = emptyList(),
+    val customExercises: List<CustomExerciseEntity> = emptyList(),
+    val foods: List<FoodEntity> = emptyList(),
+    val foodLog: List<FoodLogEntity> = emptyList(),
+    val water: List<WaterLogEntity> = emptyList(),
+    val sleep: List<SleepLogEntity> = emptyList(),
+    val weeklySummaries: List<WeeklySummaryEntity> = emptyList(),
+) {
+    val workoutCount: Int get() = sessions.count { it.status == SessionEntity.DONE }
+
+    /** Short description for the import confirmation. */
+    fun describe(): String {
+        val date = Instant.ofEpochMilli(exportedAt).atZone(ZoneId.systemDefault()).toLocalDate()
+        val name = profile.firstOrNull()?.name?.takeIf { it.isNotBlank() } ?: "no profile"
+        fun n(count: Int, word: String) = "$count $word" + if (count == 1) "" else "s"
+        return "Backup from $date ($name): ${n(workoutCount, "workout")}, ${n(foodLog.size, "food entry").replace("entrys", "entries")}, " +
+            "${n(water.size, "water entry").replace("entrys", "entries")}, ${n(sleep.size, "night")} of sleep, " +
+            "${n(weeklySummaries.size, "weekly summary").replace("summarys", "summaries")}."
+    }
+
+    /** Null when the file is usable; otherwise why not. Checked before anything on the phone is touched. */
+    fun problem(): String? {
+        if (app != APP_TAG) return "This isn't a Hunter System backup."
+        if (format > FORMAT) return "This backup comes from a newer app version. Update the app first."
+        if (profile.isEmpty()) return "This backup has no profile in it."
+        val sessionIds = sessions.map { it.id }.toSet()
+        if (sessionExercises.any { it.sessionId !in sessionIds }) return "This backup is damaged (exercise without a workout)."
+        val itemIds = sessionExercises.map { it.id }.toSet()
+        if (sets.any { it.sessionExerciseId !in itemIds }) return "This backup is damaged (set without an exercise)."
+        return null
+    }
+
+    companion object {
+        const val APP_TAG = "HunterSystem"
+        const val FORMAT = 1
+    }
+}
+
+sealed interface ImportCheck {
+    data class Ready(val backup: BackupFile) : ImportCheck
+    data class Invalid(val reason: String) : ImportCheck
+}
+
+/** Backup export/import, delete-all and the yearly roll-up into weekly summaries. */
+class DataRepository(
+    private val dao: MaintenanceDao,
+    private val exercises: ExerciseRepository,
+) {
+    private val lock = Mutex()
+    private val _generation = MutableStateFlow(0)
+
+    /** Goes up each time all data is replaced or deleted, so screens holding drafts can reload. */
+    val generation: StateFlow<Int> = _generation.asStateFlow()
+
+    val weeklySummaries: Flow<List<WeekSummary>> = dao.observeSummaries().map { list -> list.map { it.toDomain() } }
+
+    /** Days before this one are only kept as weekly summaries. */
+    fun detailCutoff(today: Long = WorkoutRepository.today()): Long = Retention.cutoffDay(today)
+
+    // ---------------------------------------------------------------- backup
+
+    suspend fun exportJson(): String = lock.withLock {
+        val backup = dao.snapshot(System.currentTimeMillis(), HunterDatabase.VERSION)
+        withContext(Dispatchers.Default) { json.encodeToString(BackupFile.serializer(), backup) }
+    }
+
+    fun check(text: String): ImportCheck {
+        val backup = try {
+            json.decodeFromString(BackupFile.serializer(), text)
+        } catch (e: Exception) {
+            return ImportCheck.Invalid("Couldn't read this file. Pick a .json backup exported from Hunter System.")
+        }
+        return backup.problem()?.let { ImportCheck.Invalid(it) } ?: ImportCheck.Ready(backup)
+    }
+
+    suspend fun replaceWith(backup: BackupFile) = lock.withLock {
+        dao.replaceEverything(backup)
+        _generation.value++
+    }
+
+    suspend fun deleteEverything() = lock.withLock {
+        dao.deleteEverything()
+        _generation.value++
+    }
+
+    // ---------------------------------------------------------------- roll-up
+
+    /**
+     * Moves detail older than the retention window into weekly summaries, then deletes that detail.
+     * Safe to run on every app start: when nothing is old enough it reads a few empty lists and stops.
+     * Returns the number of weeks written.
+     */
+    suspend fun rollUpOld(today: Long = WorkoutRepository.today()): Int = lock.withLock {
+        val cutoff = Retention.cutoffDay(today)
+        val sessions = dao.oldSessions(cutoff)
+        val food = dao.oldFoodLog(cutoff)
+        val water = dao.oldWater(cutoff)
+        val sleep = dao.oldSleep(cutoff)
+        if (sessions.isEmpty() && food.isEmpty() && water.isEmpty() && sleep.isEmpty()) return@withLock 0
+
+        val lib = exercises.library.first()
+        val routineIds = setOf(Routines.WARM_UP_ID, Routines.COOL_DOWN_ID)
+        val itemsBySession = dao.oldItems(cutoff).groupBy { it.item.sessionId }
+        val facts = sessions.map { s ->
+            val items = itemsBySession[s.id].orEmpty()
+            val doneSets = items.flatMap { it.sets }.filter { it.done }
+            val timedItemIds = items.filter { w ->
+                w.item.exerciseId !in routineIds &&
+                    lib.get(w.item.exerciseId)?.mode.let { it == TrackingMode.DURATION || it == TrackingMode.DURATION_DISTANCE }
+            }.map { it.item.id }.toSet()
+            SessionFacts(
+                epochDay = s.epochDay,
+                kcal = s.kcal,
+                volumeKg = s.volumeKg,
+                reps = doneSets.sumOf { it.reps },
+                cardioSec = doneSets.filter { it.sessionExerciseId in timedItemIds }.sumOf { it.durationSec },
+                distanceKm = doneSets.sumOf { it.distanceKm },
+                exerciseIds = items.map { it.item.exerciseId }.filter { it !in routineIds }.toSet(),
+            )
+        }
+        val protein = food.groupBy { it.epochDay }.mapValues { (_, v) -> v.sumOf { it.proteinG } }
+        val waterByDay = water.groupBy { it.epochDay }.mapValues { (_, v) -> v.sumOf { it.ml } }
+        val sleepByDay: Map<Long, SleepResult> = sleep.groupBy { it.epochDay }
+            .mapValues { (_, v) -> v.maxBy { it.loggedAt }.let { SleepRules.rate(it.bedMin, it.wakeMin) } }
+
+        val fresh = Retention.summarize(facts, protein, waterByDay, sleepByDay)
+        // A week can already have a summary if an old day was edited after an earlier roll-up: add to it.
+        val existing = dao.summariesFor(fresh.map { it.weekStart }).associateBy { it.weekStart }
+        val merged = fresh.map { w -> existing[w.weekStart]?.toDomain()?.merge(w) ?: w }
+        dao.applyRollUp(cutoff, merged.map { it.toEntity() })
+        merged.size
+    }
+
+    companion object {
+        private val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+
+        fun WeeklySummaryEntity.toDomain() = WeekSummary(
+            weekStart = weekStart,
+            workouts = workouts,
+            workoutDays = workoutDays,
+            kcal = kcal,
+            volumeKg = volumeKg,
+            reps = reps,
+            cardioSec = cardioSec,
+            distanceKm = distanceKm,
+            exerciseCounts = runCatching { json.decodeFromString<Map<String, Int>>(exerciseCounts) }.getOrDefault(emptyMap()),
+            proteinTotalG = proteinTotalG,
+            proteinDays = proteinDays,
+            waterTotalMl = waterTotalMl,
+            waterDays = waterDays,
+            sleepTotalMin = sleepTotalMin,
+            sleepNights = sleepNights,
+            sleepGoodNights = sleepGoodNights,
+        )
+
+        fun WeekSummary.toEntity() = WeeklySummaryEntity(
+            weekStart = weekStart,
+            workouts = workouts,
+            workoutDays = workoutDays,
+            kcal = kcal,
+            volumeKg = volumeKg,
+            reps = reps,
+            cardioSec = cardioSec,
+            distanceKm = distanceKm,
+            exerciseCounts = json.encodeToString(exerciseCounts),
+            proteinTotalG = proteinTotalG,
+            proteinDays = proteinDays,
+            waterTotalMl = waterTotalMl,
+            waterDays = waterDays,
+            sleepTotalMin = sleepTotalMin,
+            sleepNights = sleepNights,
+            sleepGoodNights = sleepGoodNights,
+        )
+    }
+}

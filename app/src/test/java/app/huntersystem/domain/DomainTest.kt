@@ -167,4 +167,41 @@ class DomainTest {
         assertEquals(file.foods.size, file.foods.map { it.id }.toSet().size)
         assertTrue(file.foods.any { it.id == "egg_bhurji" })
     }
+
+    @Test
+    fun retentionWeeksAndRollUp() {
+        // 2026-12-07 is a Monday.
+        val monday = java.time.LocalDate.of(2026, 12, 7).toEpochDay()
+        assertEquals(monday, Retention.weekStart(monday))
+        assertEquals(monday, Retention.weekStart(monday + 6)) // Sunday
+        assertEquals(monday + 7, Retention.weekStart(monday + 7))
+        val cutoff = Retention.cutoffDay(java.time.LocalDate.of(2026, 12, 9).toEpochDay())
+        assertEquals(java.time.LocalDate.of(2025, 12, 8).toEpochDay(), cutoff) // Monday of the week 12 months ago
+
+        val sessions = listOf(
+            SessionFacts(monday, 300.0, 1000.0, 50, 0, 0.0, setOf("push_up", "plank")),
+            SessionFacts(monday, 100.0, 0.0, 0, 1800, 5.0, setOf("running")),
+            SessionFacts(monday + 2, 200.0, 500.0, 30, 0, 0.0, setOf("push_up")),
+        )
+        val weeks = Retention.summarize(
+            sessions,
+            proteinByDay = mapOf(monday to 100.0, monday + 1 to 80.0),
+            waterByDay = mapOf(monday to 2000),
+            sleepByDay = mapOf(monday to SleepRules.rate(23 * 60, 7 * 60), monday + 8 to SleepRules.rate(4 * 60, 9 * 60)),
+        )
+        assertEquals(2, weeks.size)
+        val w = weeks.first()
+        assertEquals(3, w.workouts)
+        assertEquals(2, w.workoutDays)
+        assertEquals(600.0, w.kcal, 0.0)
+        assertEquals(2, w.exerciseCounts["push_up"])
+        assertEquals(180.0, w.proteinTotalG, 0.0)
+        assertEquals(2, w.proteinDays)
+        assertEquals(1, w.sleepGoodNights)
+        assertEquals(0, weeks[1].workouts)
+        assertEquals(1, weeks[1].sleepNights)
+        val merged = w.merge(w)
+        assertEquals(6, merged.workouts)
+        assertEquals(4, merged.exerciseCounts["push_up"])
+    }
 }

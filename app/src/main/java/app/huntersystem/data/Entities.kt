@@ -6,8 +6,10 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import kotlinx.serialization.Serializable
 
 /** Single-row table (id = 1) holding the user's profile and settings. */
+@Serializable
 @Entity(tableName = "profile")
 data class ProfileEntity(
     @PrimaryKey val id: Int = 1,
@@ -32,6 +34,7 @@ data class ProfileEntity(
     val waterTargetMl: Int = 0,
 )
 
+@Serializable
 @Entity(tableName = "baseline")
 data class BaselineEntity(
     @PrimaryKey val exerciseId: String,
@@ -41,6 +44,7 @@ data class BaselineEntity(
     val recordedAt: Long,
 )
 
+@Serializable
 @Entity(tableName = "workout_session", indices = [Index("status"), Index("epochDay")])
 data class SessionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -66,6 +70,7 @@ data class SessionEntity(
     }
 }
 
+@Serializable
 @Entity(
     tableName = "session_exercise",
     foreignKeys = [ForeignKey(
@@ -83,6 +88,7 @@ data class SessionExerciseEntity(
     val position: Int,
 )
 
+@Serializable
 @Entity(
     tableName = "exercise_set",
     foreignKeys = [ForeignKey(
@@ -111,6 +117,7 @@ data class SessionExerciseWithSets(
 )
 
 /** Favourite exercise or (from Phase 2) food. */
+@Serializable
 @Entity(tableName = "favourite", primaryKeys = ["kind", "itemId"])
 data class FavouriteEntity(
     val kind: String,
@@ -123,6 +130,7 @@ data class FavouriteEntity(
     }
 }
 
+@Serializable
 @Entity(tableName = "custom_exercise")
 data class CustomExerciseEntity(
     @PrimaryKey val id: String,
@@ -140,6 +148,7 @@ data class ExerciseCount(val exerciseId: String, val sessions: Int)
 // ---------------------------------------------------------------- Trackers (DB version 2)
 
 /** User changes to bundled foods (same id, new protein value or hidden) and user-created foods. */
+@Serializable
 @Entity(tableName = "food")
 data class FoodEntity(
     @PrimaryKey val id: String,
@@ -151,6 +160,7 @@ data class FoodEntity(
     val updatedAt: Long,
 )
 
+@Serializable
 @Entity(tableName = "food_log", indices = [Index("epochDay")])
 data class FoodLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -163,6 +173,7 @@ data class FoodLogEntity(
     val loggedAt: Long,
 )
 
+@Serializable
 @Entity(tableName = "water_log", indices = [Index("epochDay")])
 data class WaterLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -172,6 +183,7 @@ data class WaterLogEntity(
 )
 
 /** One night's sleep, filed under the day you woke up. Times are minutes after midnight. */
+@Serializable
 @Entity(tableName = "sleep_log", indices = [Index("epochDay")])
 data class SleepLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -185,6 +197,7 @@ data class SleepLogEntity(
  * Weekly roll-up kept after detailed logs older than the retention window are deleted.
  * [weekStart] is the epoch day of that week's Monday. [exerciseCounts] is JSON: exercise id -> sessions.
  */
+@Serializable
 @Entity(tableName = "weekly_summary")
 data class WeeklySummaryEntity(
     @PrimaryKey val weekStart: Long,

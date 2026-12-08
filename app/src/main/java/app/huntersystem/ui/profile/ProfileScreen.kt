@@ -52,9 +52,14 @@ class ProfileViewModel(private val c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0 to 0)
 
     init {
+        // Reload the form at start and whenever a backup import or delete-all replaced the data underneath it.
         viewModelScope.launch {
-            val p = c.profiles.profile.first()
-            if (p != null) draft = ProfileDraft.from(p, c.profiles.baselinesNow())
+            c.data.generation.collect {
+                val p = c.profiles.profile.first()
+                draft = p?.let { ProfileDraft.from(it, c.profiles.baselinesNow()) }
+                showErrors = false
+                saved = false
+            }
         }
     }
 
@@ -78,7 +83,7 @@ class ProfileViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun ProfileScreen() {
+fun ProfileScreen(onDataReset: (hasProfile: Boolean) -> Unit) {
     val vm = hunterViewModel { ProfileViewModel(it) }
     val sports by vm.sports.collectAsStateWithLifecycle()
     val counts by vm.libraryCount.collectAsStateWithLifecycle()
@@ -123,6 +128,8 @@ fun ProfileScreen() {
                 Text("Check the body fields above.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         }
+        item { SectionHeader("Data") }
+        item { DataPanel(onReset = onDataReset) }
         item { SectionHeader("About") }
         item {
             SystemPanel(title = "Hunter System v${BuildConfig.VERSION_NAME}", accent = HunterColors.MonarchViolet) {

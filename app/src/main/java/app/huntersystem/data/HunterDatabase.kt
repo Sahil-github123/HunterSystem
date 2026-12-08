@@ -22,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SleepLogEntity::class,
         WeeklySummaryEntity::class,
     ],
-    version = 2,
+    version = HunterDatabase.VERSION,
     exportSchema = true,
 )
 abstract class HunterDatabase : RoomDatabase() {
@@ -30,9 +30,11 @@ abstract class HunterDatabase : RoomDatabase() {
     abstract fun workoutDao(): WorkoutDao
     abstract fun extrasDao(): ExerciseExtrasDao
     abstract fun trackerDao(): TrackerDao
+    abstract fun maintenanceDao(): MaintenanceDao
 
     companion object {
         const val FILE_NAME = "hunter.db"
+        const val VERSION = 2
 
         /** v1 -> v2: protein/water target overrides, tracker tables and weekly summaries. Keeps all existing data. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
