@@ -94,8 +94,9 @@ class PickerViewModel(private val c: AppContainer) : ViewModel() {
 
     fun toggleFavourite(id: String, isFav: Boolean) = viewModelScope.launch { c.exercises.setFavourite(id, !isFav) }
 
-    fun addToSession(ids: List<String>, onDone: () -> Unit) = viewModelScope.launch {
-        val sessionId = c.workouts.startOrResume()
+    /** [targetSessionId] < 0 means the live workout (started if needed). */
+    fun addToSession(ids: List<String>, targetSessionId: Long, onDone: () -> Unit) = viewModelScope.launch {
+        val sessionId = if (targetSessionId >= 0) targetSessionId else c.workouts.startOrResume()
         c.workouts.addExercises(sessionId, ids)
         onDone()
     }
@@ -111,7 +112,7 @@ class PickerViewModel(private val c: AppContainer) : ViewModel() {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExercisePickerScreen(addMode: Boolean, onBack: () -> Unit, onAdded: () -> Unit) {
+fun ExercisePickerScreen(addMode: Boolean, targetSessionId: Long, onBack: () -> Unit, onAdded: () -> Unit) {
     val vm = hunterViewModel { PickerViewModel(it) }
     val data by vm.data.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
@@ -138,7 +139,7 @@ fun ExercisePickerScreen(addMode: Boolean, onBack: () -> Unit, onAdded: () -> Un
                     Button(
                         onClick = {
                             adding = true
-                            vm.addToSession(selected.toList(), onAdded)
+                            vm.addToSession(selected.toList(), targetSessionId, onAdded)
                         },
                         enabled = selected.isNotEmpty() && !adding,
                         modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(52.dp),
@@ -360,6 +361,7 @@ private fun CreateExerciseDialog(onDismiss: () -> Unit, onCreate: (String, Secti
                             Section.BODYWEIGHT -> "Logged as sets × reps."
                             Section.GYM -> "Logged as sets × reps × kg."
                             Section.CARDIO_SPORTS -> "Logged as minutes (+ optional km)."
+                            Section.WARMUP_STRETCH -> "Logged as seconds held."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

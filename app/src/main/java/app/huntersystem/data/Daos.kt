@@ -115,6 +115,9 @@ abstract class WorkoutDao {
     @Query("SELECT * FROM workout_session WHERE status = 'DONE' AND startedAt >= :fromMillis ORDER BY startedAt DESC")
     abstract fun observeFinishedSince(fromMillis: Long): Flow<List<SessionEntity>>
 
+    @Query("SELECT * FROM workout_session WHERE status = 'DONE' AND epochDay = :epochDay ORDER BY startedAt")
+    abstract fun observeFinishedOnDay(epochDay: Long): Flow<List<SessionEntity>>
+
     @Query("SELECT DISTINCT epochDay FROM workout_session WHERE status = 'DONE'")
     abstract fun observeWorkoutDays(): Flow<List<Long>>
 

@@ -11,6 +11,7 @@ import app.huntersystem.domain.FrequencyType
 import app.huntersystem.domain.Goal
 import app.huntersystem.domain.Muscle
 import app.huntersystem.domain.Profile
+import app.huntersystem.domain.Routines
 import app.huntersystem.domain.Section
 import app.huntersystem.domain.SetDefaults
 import app.huntersystem.domain.SetLog
@@ -117,7 +118,7 @@ class ExerciseRepository(
     /** Bundled exercises plus the user's custom ones. */
     val library: Flow<ExerciseLibrary> =
         combine(flow { emit(bundledLibrary()) }, extras.observeCustomExercises()) { lib, custom ->
-            lib.plus(custom.map { it.toDomain() })
+            lib.plus(Routines.routineExercises(lib) + custom.map { it.toDomain() })
         }
 
     val favouriteIds: Flow<Set<String>> =
@@ -139,11 +140,13 @@ class ExerciseRepository(
             Section.BODYWEIGHT -> TrackingMode.REPS
             Section.GYM -> TrackingMode.WEIGHT_REPS
             Section.CARDIO_SPORTS -> TrackingMode.DURATION_DISTANCE
+            Section.WARMUP_STRETCH -> TrackingMode.HOLD
         }
         val equipment = when (section) {
             Section.BODYWEIGHT -> Equipment.BODYWEIGHT
             Section.GYM -> Equipment.MACHINE
             Section.CARDIO_SPORTS -> Equipment.NONE
+            Section.WARMUP_STRETCH -> Equipment.BODYWEIGHT
         }
         val id = "custom_" + System.currentTimeMillis()
         extras.upsertCustomExercise(
@@ -169,6 +172,7 @@ class ExerciseRepository(
             Section.BODYWEIGHT -> 3.8
             Section.GYM -> 3.5
             Section.CARDIO_SPORTS -> 6.0
+            Section.WARMUP_STRETCH -> 2.3
         }
 
         /** Used if a logged exercise id is no longer in the library (e.g. renamed in the JSON). */
@@ -182,6 +186,9 @@ class ExerciseRepository(
 
 // ---------------------------------------------------------------- Workouts
 
+/** What happened on a day, for calendar dots. */
+data class DayMark(val workout: Boolean = false, val protein: Boolean = false, val water: Boolean = false, val sleep: Boolean = false)
+
 data class SetRow(val id: Long, val position: Int, val log: SetLog)
 
 data class SessionItem(val itemId: Long, val exercise: Exercise, val sets: List<SetRow>) {
@@ -190,8 +197,16 @@ data class SessionItem(val itemId: Long, val exercise: Exercise, val sets: List<
 
 data class SessionDetail(val session: SessionEntity, val items: List<SessionItem>) {
     val totals: WorkoutTotals get() = CalorieCalculator.totals(items.map { it.toLog() }, session.bodyWeightKg)
+    /** Muscles from ticked exercises, ignoring the warm-up/cool-down routines themselves. */
     val musclesWorked: List<Muscle>
-        get() = items.filter { item -> item.sets.any { it.log.done } }.flatMap { it.exercise.allMuscles }
+        get() = items.filter { item -> item.exercise.id !in ROUTINE_IDS && item.sets.any { it.log.done } }
+            .flatMap { it.exercise.allMuscles }
+
+    fun has(exerciseId: String): Boolean = items.any { it.exercise.id == exerciseId }
+
+    private companion object {
+        val ROUTINE_IDS = setOf(Routines.WARM_UP_ID, Routines.COOL_DOWN_ID)
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -226,6 +241,8 @@ class WorkoutRepository(
 
     fun finishedSince(fromMillis: Long): Flow<List<SessionEntity>> = dao.observeFinishedSince(fromMillis)
 
+    fun finishedOnDay(epochDay: Long): Flow<List<SessionEntity>> = dao.observeFinishedOnDay(epochDay)
+
     val workoutDays: Flow<Set<Long>> = dao.observeWorkoutDays().map { it.toSet() }
 
     /** Returns the active session id, creating a new session if none is running. */
@@ -238,15 +255,56 @@ class WorkoutRepository(
         )
     }
 
+    /**
+     * Creates an already-finished, empty workout on a past (or today's) date, for logging a missed session.
+     * It starts at 6 PM local time and lasts 45 minutes until edited.
+     */
+    suspend fun createBackfill(epochDay: Long): Long {
+        val weight = profiles.current()?.weightKg ?: 70.0
+        val start = LocalDate.ofEpochDay(epochDay).atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        return dao.insertSession(
+            SessionEntity(
+                startedAt = start,
+                endedAt = start + 45 * 60_000L,
+                status = SessionEntity.DONE,
+                bodyWeightKg = weight,
+                warmUpState = SessionEntity.WARM_UP_SKIPPED,
+                epochDay = epochDay,
+            )
+        )
+    }
+
+    suspend fun setDurationMinutes(sessionId: Long, minutes: Int) {
+        val s = dao.getSession(sessionId) ?: return
+        dao.updateSession(s.copy(endedAt = s.startedAt + minutes.coerceIn(1, 24 * 60) * 60_000L))
+    }
+
     suspend fun setWarmUp(sessionId: Long, state: String) {
         val s = dao.getSession(sessionId) ?: return
         dao.updateSession(s.copy(warmUpState = state))
+    }
+
+    /**
+     * Logs the warm-up or cool-down routine as a done item, so its calories count like any exercise.
+     * [routineId] is [Routines.WARM_UP_ID] or [Routines.COOL_DOWN_ID].
+     */
+    suspend fun logRoutine(sessionId: Long, routineId: String, seconds: Int) {
+        val pos = dao.maxItemPosition(sessionId) + 1
+        // Warm-up goes first in the list; cool-down goes last.
+        val position = if (routineId == Routines.WARM_UP_ID) -1 else pos
+        val itemId = dao.insertItem(SessionExerciseEntity(sessionId = sessionId, exerciseId = routineId, position = position))
+        dao.insertSet(SetLog(durationSec = seconds, done = true).toEntity(itemId, 0))
+        if (routineId == Routines.WARM_UP_ID) setWarmUp(sessionId, SessionEntity.WARM_UP_DONE)
+        refreshTotals(sessionId)
     }
 
     /** Adds exercises with one pre-filled set each: last time's numbers, else the baseline, else defaults. */
     suspend fun addExercises(sessionId: Long, exerciseIds: List<String>) {
         val lib = exercises.library.first()
         val baselines = profiles.baselinesNow()
+        val session = dao.getSession(sessionId)
+        // In a finished workout, new sets start ticked: you are recording what you already did.
+        val startDone = session?.status == SessionEntity.DONE
         var pos = dao.maxItemPosition(sessionId)
         for (id in exerciseIds) {
             val ex = lib[id] ?: continue
@@ -256,28 +314,53 @@ class WorkoutRepository(
             val seed = last
                 ?: baselines[id]?.let { SetDefaults.fromBaseline(ex.mode, it) }
                 ?: SetDefaults.forMode(ex.mode)
-            dao.insertSet(seed.copy(done = false).toEntity(itemId, 0))
+            dao.insertSet(seed.copy(done = startDone).toEntity(itemId, 0))
         }
+        refreshTotals(sessionId)
     }
 
     /** Adds a set copying the previous one, so repeating a set is a single tap. */
-    suspend fun addSet(itemId: Long) {
+    suspend fun addSet(sessionId: Long, itemId: Long) {
         val sets = dao.getSets(itemId)
         val last = sets.lastOrNull()
-        val next = (last?.copy(id = 0, done = false) ?: SetEntity(sessionExerciseId = itemId, position = 0, reps = 10))
-            .copy(position = (last?.position ?: -1) + 1, sessionExerciseId = itemId)
+        val startDone = dao.getSession(sessionId)?.status == SessionEntity.DONE
+        val next = (last?.copy(id = 0) ?: SetEntity(sessionExerciseId = itemId, position = 0, reps = 10))
+            .copy(position = (last?.position ?: -1) + 1, sessionExerciseId = itemId, done = startDone)
         dao.insertSet(next)
+        refreshTotals(sessionId)
     }
 
-    suspend fun updateSet(row: SetRow, itemId: Long) = dao.updateSet(row.log.toEntity(itemId, row.position, row.id))
+    suspend fun updateSet(sessionId: Long, itemId: Long, row: SetRow) {
+        dao.updateSet(row.log.toEntity(itemId, row.position, row.id))
+        refreshTotals(sessionId)
+    }
 
-    suspend fun deleteSet(setId: Long) = dao.deleteSet(setId)
+    suspend fun deleteSet(sessionId: Long, setId: Long) {
+        dao.deleteSet(setId)
+        refreshTotals(sessionId)
+    }
 
-    suspend fun removeExercise(itemId: Long) = dao.deleteItem(itemId)
+    suspend fun removeExercise(sessionId: Long, itemId: Long) {
+        dao.deleteItem(itemId)
+        refreshTotals(sessionId)
+    }
+
+    /** Recomputes the stored calorie and volume totals from the ticked sets. Daily totals and streaks read these. */
+    suspend fun refreshTotals(sessionId: Long) {
+        val s = dao.getSession(sessionId) ?: return
+        val lib = exercises.library.first()
+        val logs = dao.getItems(sessionId).map { w ->
+            ExerciseLog(lib[w.item.exerciseId] ?: ExerciseRepository.unknown(w.item.exerciseId), w.sets.map { it.toRow().log })
+        }
+        val totals = CalorieCalculator.totals(logs, s.bodyWeightKg)
+        if (totals.kcal != s.kcal || totals.volumeKg != s.volumeKg) {
+            dao.updateSession(s.copy(kcal = totals.kcal, volumeKg = totals.volumeKg))
+        }
+    }
 
     /**
      * Drops unticked sets and empty exercises, stores totals and marks the session DONE.
-     * Returns null (and deletes the session) if nothing was actually done.
+     * Also used when you finish editing an old workout. Returns null (and deletes the session) if nothing was done.
      */
     suspend fun finish(sessionId: Long): Long? {
         dao.deleteUndoneSets(sessionId)
@@ -287,14 +370,10 @@ class WorkoutRepository(
             dao.deleteSession(sessionId)
             return null
         }
-        val lib = exercises.library.first()
-        val logs = dao.getItems(sessionId).map { w ->
-            ExerciseLog(lib[w.item.exerciseId] ?: ExerciseRepository.unknown(w.item.exerciseId), w.sets.map { it.toRow().log })
+        if (s.status != SessionEntity.DONE) {
+            dao.updateSession(s.copy(status = SessionEntity.DONE, endedAt = System.currentTimeMillis()))
         }
-        val totals = CalorieCalculator.totals(logs, s.bodyWeightKg)
-        dao.updateSession(
-            s.copy(status = SessionEntity.DONE, endedAt = System.currentTimeMillis(), kcal = totals.kcal, volumeKg = totals.volumeKg)
-        )
+        refreshTotals(sessionId)
         return sessionId
     }
 

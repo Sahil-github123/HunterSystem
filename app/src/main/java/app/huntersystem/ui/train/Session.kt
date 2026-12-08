@@ -1,5 +1,6 @@
 package app.huntersystem.ui.train
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,7 +64,9 @@ import app.huntersystem.data.SessionEntity
 import app.huntersystem.data.SessionItem
 import app.huntersystem.data.SetRow
 import app.huntersystem.domain.CalorieCalculator
+import app.huntersystem.domain.ExerciseLibrary
 import app.huntersystem.domain.Methods
+import app.huntersystem.domain.ResolvedStep
 import app.huntersystem.domain.Routines
 import app.huntersystem.domain.TrackingMode
 import app.huntersystem.ui.components.AnimatedNumber
@@ -82,26 +85,41 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class SessionViewModel(private val c: AppContainer) : ViewModel() {
-    /** null until loaded; Loaded(null) means no active session. */
-    val detail: StateFlow<Loaded<SessionDetail?>?> = c.workouts.activeDetail
-        .map { Loaded(it) }
+/** [editId] null = the live (active) workout; otherwise an already-finished workout being edited. */
+class SessionViewModel(private val c: AppContainer, val editId: Long?) : ViewModel() {
+    /** null until loaded; Loaded(null) means there is no such session. */
+    val detail: StateFlow<Loaded<SessionDetail?>?> =
+        (if (editId == null) c.workouts.activeDetail else c.workouts.detail(editId))
+            .map { Loaded(it) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val library: StateFlow<ExerciseLibrary?> = c.exercises.library
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private var startRequested = false
 
     fun ensureStarted() {
-        if (startRequested) return
+        if (editId != null || startRequested) return
         startRequested = true
         viewModelScope.launch { c.workouts.startOrResume() }
     }
 
-    fun setWarmUp(sessionId: Long, state: String) = viewModelScope.launch { c.workouts.setWarmUp(sessionId, state) }
-    fun addSet(itemId: Long) = viewModelScope.launch { c.workouts.addSet(itemId) }
-    fun updateSet(itemId: Long, row: SetRow) = viewModelScope.launch { c.workouts.updateSet(row, itemId) }
-    fun deleteSet(setId: Long) = viewModelScope.launch { c.workouts.deleteSet(setId) }
-    fun removeExercise(itemId: Long) = viewModelScope.launch { c.workouts.removeExercise(itemId) }
+    fun logWarmUp(sessionId: Long) = viewModelScope.launch {
+        c.workouts.logRoutine(sessionId, Routines.WARM_UP_ID, Routines.warmUpSeconds)
+    }
 
+    fun logCoolDown(sessionId: Long, seconds: Int) = viewModelScope.launch {
+        c.workouts.logRoutine(sessionId, Routines.COOL_DOWN_ID, seconds)
+    }
+
+    fun skipWarmUp(sessionId: Long) = viewModelScope.launch { c.workouts.setWarmUp(sessionId, SessionEntity.WARM_UP_SKIPPED) }
+    fun setDuration(sessionId: Long, minutes: Int) = viewModelScope.launch { c.workouts.setDurationMinutes(sessionId, minutes) }
+    fun addSet(sessionId: Long, itemId: Long) = viewModelScope.launch { c.workouts.addSet(sessionId, itemId) }
+    fun updateSet(sessionId: Long, itemId: Long, row: SetRow) = viewModelScope.launch { c.workouts.updateSet(sessionId, itemId, row) }
+    fun deleteSet(sessionId: Long, setId: Long) = viewModelScope.launch { c.workouts.deleteSet(sessionId, setId) }
+    fun removeExercise(sessionId: Long, itemId: Long) = viewModelScope.launch { c.workouts.removeExercise(sessionId, itemId) }
+
+    /** Finishing a live workout, or saving an edited one. Calls back with null if the workout ended up empty. */
     fun finish(sessionId: Long, onDone: (Long?) -> Unit) = viewModelScope.launch {
         onDone(c.workouts.finish(sessionId))
     }
@@ -117,14 +135,17 @@ data class Loaded<T>(val value: T)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionScreen(
+    editId: Long?,
     onBack: () -> Unit,
-    onAddExercise: () -> Unit,
+    onAddExercise: (sessionId: Long) -> Unit,
     onFinished: (Long) -> Unit,
     onDiscarded: () -> Unit,
 ) {
-    val vm = hunterViewModel { SessionViewModel(it) }
+    val vm = hunterViewModel(key = "session_${editId ?: "live"}") { SessionViewModel(it, editId) }
+    val editMode = editId != null
     LaunchedEffect(Unit) { vm.ensureStarted() }
     val loaded by vm.detail.collectAsStateWithLifecycle()
+    val library by vm.library.collectAsStateWithLifecycle()
     val detail = loaded?.value
 
     var menu by remember { mutableStateOf(false) }
@@ -133,12 +154,26 @@ fun SessionScreen(
     var showMethod by remember { mutableStateOf(false) }
     var finishing by remember { mutableStateOf(false) }
 
+    // Leaving the editor saves it: unticked sets and empty exercises are cleaned up and totals recomputed.
+    fun saveEdits() {
+        val d = detail ?: return onBack()
+        if (finishing) return
+        finishing = true
+        vm.finish(d.session.id) { id -> if (id != null) onFinished(id) else onDiscarded() }
+    }
+    BackHandler(enabled = editMode) { saveEdits() }
+
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
-        while (true) {
+        while (!editMode) {
             now = System.currentTimeMillis()
             delay(1000)
         }
+    }
+
+    // A finished/edited workout that no longer exists (e.g. deleted elsewhere): just leave.
+    LaunchedEffect(loaded) {
+        if (editMode && loaded != null && loaded?.value == null) onBack()
     }
 
     Scaffold(
@@ -146,10 +181,11 @@ fun SessionScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Workout")
+                        Text(if (editMode) "Edit workout" else "Workout")
                         if (detail != null) {
                             Text(
-                                Fmt.clock((now - detail.session.startedAt).coerceAtLeast(0) / 1000),
+                                if (editMode) Fmt.dayTime(detail.session.startedAt)
+                                else Fmt.clock((now - detail.session.startedAt).coerceAtLeast(0L) / 1000),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -157,14 +193,16 @@ fun SessionScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = { if (editMode) saveEdits() else onBack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
                 },
                 actions = {
                     if (detail != null) {
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text("Discard workout") }, onClick = {
+                                DropdownMenuItem(text = { Text(if (editMode) "Delete workout" else "Discard workout") }, onClick = {
                                     menu = false
                                     confirmDiscard = true
                                 })
@@ -182,16 +220,16 @@ fun SessionScreen(
                         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        OutlinedButton(onClick = onAddExercise, modifier = Modifier.weight(1f).height(52.dp)) {
+                        OutlinedButton(onClick = { onAddExercise(detail.session.id) }, modifier = Modifier.weight(1f).height(52.dp)) {
                             Icon(Icons.Filled.Add, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text("Exercise")
                         }
                         Button(
-                            onClick = { confirmFinish = true },
+                            onClick = { if (editMode) saveEdits() else confirmFinish = true },
                             enabled = !finishing,
                             modifier = Modifier.weight(1f).height(52.dp),
-                        ) { Text("Finish") }
+                        ) { Text(if (editMode) "Save" else "Finish") }
                     }
                 }
             }
@@ -201,6 +239,7 @@ fun SessionScreen(
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             return@Scaffold
         }
+        val sessionId = detail.session.id
         val totals = detail.totals
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
@@ -208,7 +247,7 @@ fun SessionScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                SystemPanel(title = "Live estimate") {
+                SystemPanel(title = if (editMode) "Totals" else "Live estimate") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.Bottom) {
@@ -226,14 +265,38 @@ fun SessionScreen(
                             Icon(Icons.Filled.Info, contentDescription = "How is this calculated?", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
+                    if (editMode) {
+                        val minutes = (((detail.session.endedAt ?: detail.session.startedAt) - detail.session.startedAt) / 60_000L).toInt()
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Workout length", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            NumberStepper(minutes.toDouble(), 5.0, "min", min = 1.0, max = 1440.0, dialogTitle = "Workout length (min)") {
+                                vm.setDuration(sessionId, it.toInt())
+                            }
+                        }
+                    }
                 }
             }
-            if (detail.session.warmUpState == SessionEntity.WARM_UP_PENDING) {
+            if (!editMode && detail.session.warmUpState == SessionEntity.WARM_UP_PENDING && !detail.has(Routines.WARM_UP_ID)) {
                 item(key = "warmup") {
                     WarmUpCard(
-                        onDone = { vm.setWarmUp(detail.session.id, SessionEntity.WARM_UP_DONE) },
-                        onSkip = { vm.setWarmUp(detail.session.id, SessionEntity.WARM_UP_SKIPPED) },
+                        steps = library?.let { Routines.resolve(Routines.warmUp, it) }.orEmpty(),
+                        onDone = { vm.logWarmUp(sessionId) },
+                        onSkip = { vm.skipWarmUp(sessionId) },
                     )
+                }
+            }
+            if (editMode && (!detail.has(Routines.WARM_UP_ID) || !detail.has(Routines.COOL_DOWN_ID))) {
+                item(key = "routines") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!detail.has(Routines.WARM_UP_ID)) {
+                            OutlinedButton(onClick = { vm.logWarmUp(sessionId) }) { Text("+ Warm-up routine") }
+                        }
+                        if (!detail.has(Routines.COOL_DOWN_ID)) {
+                            val secs = Routines.coolDownFor(detail.musclesWorked).sumOf { it.seconds }
+                            OutlinedButton(onClick = { vm.logCoolDown(sessionId, secs) }) { Text("+ Cool-down routine") }
+                        }
+                    }
                 }
             }
             if (detail.items.isEmpty()) {
@@ -243,11 +306,20 @@ fun SessionScreen(
                 ExerciseCard(
                     item = item,
                     weightKg = detail.session.bodyWeightKg,
-                    onUpdate = { row -> vm.updateSet(item.itemId, row) },
-                    onAddSet = { vm.addSet(item.itemId) },
-                    onDeleteSet = { vm.deleteSet(it) },
-                    onRemove = { vm.removeExercise(item.itemId) },
+                    onUpdate = { row -> vm.updateSet(sessionId, item.itemId, row) },
+                    onAddSet = { vm.addSet(sessionId, item.itemId) },
+                    onDeleteSet = { vm.deleteSet(sessionId, it) },
+                    onRemove = { vm.removeExercise(sessionId, item.itemId) },
                 )
+            }
+            if (editMode) {
+                item {
+                    Text(
+                        "Changes save as you go. Only ticked sets count; unticked ones are removed when you leave.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
@@ -258,13 +330,14 @@ fun SessionScreen(
         if (confirmDiscard) {
             AlertDialog(
                 onDismissRequest = { confirmDiscard = false },
-                title = { Text("Discard this workout?") },
-                text = { Text("Everything logged in this session will be deleted.") },
+                title = { Text(if (editMode) "Delete this workout?" else "Discard this workout?") },
+                text = { Text("Everything logged in this workout will be deleted. This can't be undone.") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmDiscard = false
-                        vm.discard(detail.session.id, onDiscarded)
-                    }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+                        finishing = true
+                        vm.discard(sessionId, onDiscarded)
+                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 },
                 dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep") } },
             )
@@ -287,7 +360,7 @@ fun SessionScreen(
                     TextButton(onClick = {
                         confirmFinish = false
                         finishing = true
-                        vm.finish(detail.session.id) { id ->
+                        vm.finish(sessionId) { id ->
                             finishing = false
                             if (id != null) onFinished(id) else onDiscarded()
                         }
@@ -300,34 +373,40 @@ fun SessionScreen(
 }
 
 @Composable
-private fun WarmUpCard(onDone: () -> Unit, onSkip: () -> Unit) {
+private fun WarmUpCard(steps: List<ResolvedStep>, onDone: () -> Unit, onSkip: () -> Unit) {
     var expanded by remember { mutableStateOf(true) }
     SystemPanel(title = "Warm-up · ${Routines.WARM_UP_MINUTES} min", accent = HunterColors.MonarchViolet, modifier = Modifier.animateContentSize()) {
         Text(
-            "Prepare your body. Do these in order, then start your first exercise.",
+            "Prepare your body. Do these in order, then start your first exercise. Tapping done logs the routine and its calories.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.clickable { expanded = !expanded },
         )
         if (expanded) {
             Spacer(Modifier.height(8.dp))
-            Routines.warmUp.forEachIndexed { i, step ->
-                Row(Modifier.padding(vertical = 4.dp)) {
-                    Text("${i + 1}.", modifier = Modifier.width(24.dp), color = HunterColors.MonarchViolet)
-                    Column(Modifier.weight(1f)) {
-                        Row {
-                            Text(step.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            Text(step.amount, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        }
-                        Text(step.cue, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+            RoutineList(steps, HunterColors.MonarchViolet)
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onDone) { Text("Warm-up done") }
             TextButton(onClick = onSkip) { Text("Skip") }
+        }
+    }
+}
+
+/** Numbered list of routine steps with amounts and cues. Shared by warm-up and cool-down. */
+@Composable
+fun RoutineList(steps: List<ResolvedStep>, accent: androidx.compose.ui.graphics.Color) {
+    steps.forEachIndexed { i, r ->
+        Row(Modifier.padding(vertical = 4.dp)) {
+            Text("${i + 1}.", modifier = Modifier.width(24.dp), color = accent)
+            Column(Modifier.weight(1f)) {
+                Row {
+                    Text(r.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text(r.step.amount, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                Text(r.step.cue, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

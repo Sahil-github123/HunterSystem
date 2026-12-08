@@ -41,6 +41,9 @@ class ExerciseLibrary(val exercises: List<Exercise>) {
                 if (e.name.isBlank()) problems += "${e.id}: blank name"
                 if (e.speedMets.isNotEmpty() && e.mode != TrackingMode.DURATION_DISTANCE) problems += "${e.id}: speed table needs DURATION_DISTANCE"
             }
+            Routines.allStepIds.forEach { id ->
+                if (file.exercises.none { it.id == id }) problems += "Routine step missing from library: $id"
+            }
             BaselineTests.tests.forEach { t ->
                 if (file.exercises.none { it.id == t.exerciseId }) problems += "Baseline exercise missing: ${t.exerciseId}"
             }

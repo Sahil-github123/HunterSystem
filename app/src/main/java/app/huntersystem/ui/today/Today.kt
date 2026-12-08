@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -88,7 +90,7 @@ class TodayViewModel(c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun TodayScreen(onStartWorkout: () -> Unit, onOpenSession: (Long) -> Unit) {
+fun TodayScreen(onStartWorkout: () -> Unit, onOpenSession: (Long) -> Unit, onOpenCalendar: () -> Unit) {
     val vm = hunterViewModel { TodayViewModel(it) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val target = ui.profile?.sessionsPerWeekTarget ?: 4
@@ -99,8 +101,15 @@ fun TodayScreen(onStartWorkout: () -> Unit, onOpenSession: (Long) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text(Fmt.longToday(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Hello, ${ui.profile?.displayName ?: "Hunter"}", style = MaterialTheme.typography.headlineLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(Fmt.longToday(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Hello, ${ui.profile?.displayName ?: "Hunter"}", style = MaterialTheme.typography.headlineLarge)
+                }
+                IconButton(onClick = onOpenCalendar) {
+                    Icon(Icons.Filled.DateRange, contentDescription = "Calendar", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
         }
         item {
             SystemPanel(title = "Status") {

@@ -8,6 +8,7 @@ enum class Section(val label: String) {
     BODYWEIGHT("Bodyweight"),
     GYM("Gym / Equipment"),
     CARDIO_SPORTS("Cardio & Sports"),
+    WARMUP_STRETCH("Warm-up & Stretching"),
 }
 
 @Serializable

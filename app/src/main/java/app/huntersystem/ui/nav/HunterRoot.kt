@@ -30,6 +30,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.huntersystem.AppContainer
+import app.huntersystem.ui.calendar.CalendarScreen
+import app.huntersystem.ui.calendar.DayScreen
 import app.huntersystem.ui.onboarding.OnboardingScreen
 import app.huntersystem.ui.profile.ProfileScreen
 import app.huntersystem.ui.today.TodayScreen
@@ -48,11 +50,17 @@ object Routes {
     const val TRAIN = "train"
     const val PROFILE = "profile"
     const val SESSION = "session"
-    const val PICKER = "picker/{add}"
+    const val EDIT = "edit/{id}"
+    const val PICKER = "picker/{add}/{sid}"
     const val SUMMARY = "summary/{id}/{fresh}"
+    const val CALENDAR = "calendar"
+    const val DAY = "day/{day}"
 
-    fun picker(add: Boolean) = "picker/$add"
+    /** [sessionId] -1 = the live workout. */
+    fun picker(add: Boolean, sessionId: Long = -1) = "picker/$add/$sessionId"
     fun summary(id: Long, fresh: Boolean) = "summary/$id/$fresh"
+    fun edit(id: Long) = "edit/$id"
+    fun day(epochDay: Long) = "day/$epochDay"
 }
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -116,6 +124,7 @@ fun HunterRoot() {
                 TodayScreen(
                     onStartWorkout = { nav.navigate(Routes.SESSION) { launchSingleTop = true } },
                     onOpenSession = { nav.navigate(Routes.summary(it, false)) },
+                    onOpenCalendar = { nav.navigate(Routes.CALENDAR) { launchSingleTop = true } },
                 )
             }
             composable(Routes.TRAIN) {
@@ -128,6 +137,7 @@ fun HunterRoot() {
             composable(Routes.PROFILE) { ProfileScreen() }
             composable(Routes.SESSION) {
                 SessionScreen(
+                    editId = null,
                     onBack = { nav.popBackStack() },
                     onAddExercise = { nav.navigate(Routes.picker(true)) },
                     onFinished = { id ->
@@ -136,12 +146,38 @@ fun HunterRoot() {
                     onDiscarded = { nav.popBackStack() },
                 )
             }
+            composable(Routes.EDIT, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                val id = entry.arguments?.getLong("id") ?: 0L
+                SessionScreen(
+                    editId = id,
+                    onBack = { nav.popBackStack() },
+                    onAddExercise = { sid -> nav.navigate(Routes.picker(true, sid)) },
+                    onFinished = { nav.popBackStack() },
+                    onDiscarded = { nav.popBackStack() },
+                )
+            }
             composable(
                 Routes.PICKER,
-                arguments = listOf(navArgument("add") { type = NavType.BoolType }),
+                arguments = listOf(
+                    navArgument("add") { type = NavType.BoolType },
+                    navArgument("sid") { type = NavType.LongType },
+                ),
             ) { entry ->
                 val add = entry.arguments?.getBoolean("add") ?: false
-                ExercisePickerScreen(addMode = add, onBack = { nav.popBackStack() }, onAdded = { nav.popBackStack() })
+                val sid = entry.arguments?.getLong("sid") ?: -1L
+                ExercisePickerScreen(addMode = add, targetSessionId = sid, onBack = { nav.popBackStack() }, onAdded = { nav.popBackStack() })
+            }
+            composable(Routes.CALENDAR) {
+                CalendarScreen(onBack = { nav.popBackStack() }, onOpenDay = { nav.navigate(Routes.day(it)) })
+            }
+            composable(Routes.DAY, arguments = listOf(navArgument("day") { type = NavType.LongType })) { entry ->
+                val day = entry.arguments?.getLong("day") ?: 0L
+                DayScreen(
+                    epochDay = day,
+                    onBack = { nav.popBackStack() },
+                    onOpenWorkout = { nav.navigate(Routes.summary(it, false)) },
+                    onEditWorkout = { nav.navigate(Routes.edit(it)) },
+                )
             }
             composable(
                 Routes.SUMMARY,
@@ -152,7 +188,12 @@ fun HunterRoot() {
             ) { entry ->
                 val id = entry.arguments?.getLong("id") ?: 0L
                 val fresh = entry.arguments?.getBoolean("fresh") ?: false
-                SummaryScreen(sessionId = id, justFinished = fresh, onClose = { nav.popBackStack() })
+                SummaryScreen(
+                    sessionId = id,
+                    justFinished = fresh,
+                    onClose = { nav.popBackStack() },
+                    onEdit = { nav.navigate(Routes.edit(it)) },
+                )
             }
         }
     }

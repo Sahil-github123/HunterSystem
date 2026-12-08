@@ -20,6 +20,7 @@ object HunterColors {
     val MonarchViolet = Color(0xFF8B5CF6)
     val Success = Color(0xFF34D399)
     val Warning = Color(0xFFFBBF24)
+    val Water = Color(0xFF22D3EE)
     val Danger = Color(0xFFF87171)
     val Text = Color(0xFFE6EDF7)
     val TextMuted = Color(0xFF93A1B8)

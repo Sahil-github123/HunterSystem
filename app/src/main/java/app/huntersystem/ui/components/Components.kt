@@ -106,6 +106,7 @@ fun sectionColor(section: Section): Color = when (section) {
     Section.BODYWEIGHT -> HunterColors.Bodyweight
     Section.GYM -> HunterColors.Gym
     Section.CARDIO_SPORTS -> HunterColors.Cardio
+    Section.WARMUP_STRETCH -> HunterColors.MonarchViolet
 }
 
 /** Coloured initial badge used instead of exercise photos (keeps the APK tiny). */

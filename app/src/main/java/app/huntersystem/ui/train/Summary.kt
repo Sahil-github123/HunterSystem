@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -46,6 +47,7 @@ import app.huntersystem.AppContainer
 import app.huntersystem.data.SessionDetail
 import app.huntersystem.data.SessionItem
 import app.huntersystem.domain.CalorieCalculator
+import app.huntersystem.domain.ExerciseLibrary
 import app.huntersystem.domain.Routines
 import app.huntersystem.domain.SetLog
 import app.huntersystem.domain.TrackingMode
@@ -64,6 +66,13 @@ class SummaryViewModel(private val c: AppContainer, private val sessionId: Long)
     val detail: StateFlow<Loaded<SessionDetail?>?> = c.workouts.detail(sessionId).map { Loaded(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val library: StateFlow<ExerciseLibrary?> = c.exercises.library
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun logCoolDown(seconds: Int) = viewModelScope.launch {
+        c.workouts.logRoutine(sessionId, Routines.COOL_DOWN_ID, seconds)
+    }
+
     fun delete(onDone: () -> Unit) = viewModelScope.launch {
         c.workouts.delete(sessionId)
         onDone()
@@ -73,9 +82,10 @@ class SummaryViewModel(private val c: AppContainer, private val sessionId: Long)
 /** Finish summary (justFinished = true) or a past workout opened from history. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SummaryScreen(sessionId: Long, justFinished: Boolean, onClose: () -> Unit) {
+fun SummaryScreen(sessionId: Long, justFinished: Boolean, onClose: () -> Unit, onEdit: (Long) -> Unit) {
     val vm = hunterViewModel(key = "summary_$sessionId") { SummaryViewModel(it, sessionId) }
     val loaded by vm.detail.collectAsStateWithLifecycle()
+    val library by vm.library.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
 
@@ -87,9 +97,8 @@ fun SummaryScreen(sessionId: Long, justFinished: Boolean, onClose: () -> Unit) {
                     IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
                 actions = {
-                    if (!justFinished) {
-                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, contentDescription = "Delete workout") }
-                    }
+                    IconButton(onClick = { onEdit(sessionId) }) { Icon(Icons.Filled.Edit, contentDescription = "Edit workout") }
+                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, contentDescription = "Delete workout") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
@@ -153,17 +162,19 @@ fun SummaryScreen(sessionId: Long, justFinished: Boolean, onClose: () -> Unit) {
             items(d.items, key = { it.itemId }) { item -> SummaryExercise(item, d.session.bodyWeightKg) }
             item {
                 val steps = Routines.coolDownFor(d.musclesWorked)
+                val resolved = library?.let { Routines.resolve(steps, it) }.orEmpty()
+                val seconds = steps.sumOf { it.seconds }
+                val logged = d.has(Routines.COOL_DOWN_ID)
                 SystemPanel(title = "Cool-down · matched to today") {
-                    steps.forEachIndexed { i, step ->
-                        Row(Modifier.padding(vertical = 4.dp)) {
-                            Text("${i + 1}.", modifier = Modifier.width(24.dp), color = MaterialTheme.colorScheme.primary)
-                            Column(Modifier.weight(1f)) {
-                                Row {
-                                    Text(step.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                                    Text(step.amount, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                                }
-                                Text(step.cue, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                    RoutineList(resolved, MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(8.dp))
+                    if (logged) {
+                        Text("Cool-down logged ✓ (counted in the totals above)", color = HunterColors.Success, style = MaterialTheme.typography.labelLarge)
+                    } else {
+                        val routine = library?.get(Routines.COOL_DOWN_ID)
+                        val kcal = routine?.let { CalorieCalculator.kcal(it.met, d.session.bodyWeightKg, seconds) } ?: 0.0
+                        Button(onClick = { vm.logCoolDown(seconds) }) {
+                            Text("Cool-down done (+${Fmt.kcal(kcal)} kcal)")
                         }
                     }
                 }

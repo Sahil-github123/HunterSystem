@@ -27,6 +27,8 @@ object Methods {
             • Your body weight right now: $w kg.
             • Rep exercises: each set counts as (reps × $SECONDS_PER_REP s) + $REST_SECONDS_PER_SET s rest.
             • Holds (plank): seconds held + $REST_SECONDS_PER_SET s rest per set.
+            • Warm-up & stretching moves: just the time they take, with no rest added.
+            • Warm-up and cool-down routines: their minutes × the time-weighted average MET of their steps.
             • Cardio and sports: the minutes you log. If you also log distance for walking, running or cycling, the MET is picked from the Compendium's speed table.
             • Only sets you tick as done are counted. Lifted weight doesn't change the estimate, because the MET method is based on time and body weight.
 

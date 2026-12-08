@@ -6,12 +6,16 @@ object CalorieCalculator {
     fun kcal(met: Double, weightKg: Double, seconds: Int): Double =
         if (seconds <= 0 || weightKg <= 0.0) 0.0 else met * weightKg * seconds / 3600.0
 
+    /** Rest counted after each set. Warm-up & stretching moves flow into each other, so they get none. */
+    fun restSeconds(exercise: Exercise): Int =
+        if (exercise.section == Section.WARMUP_STRETCH) 0 else Methods.REST_SECONDS_PER_SET
+
     /** Seconds a set is assumed to last, including rest, for calorie purposes. */
-    fun setSeconds(mode: TrackingMode, set: SetLog): Int = when (mode) {
+    fun setSeconds(exercise: Exercise, set: SetLog): Int = when (exercise.mode) {
         TrackingMode.REPS, TrackingMode.WEIGHT_REPS ->
-            if (set.reps > 0) set.reps * Methods.SECONDS_PER_REP + Methods.REST_SECONDS_PER_SET else 0
+            if (set.reps > 0) set.reps * Methods.SECONDS_PER_REP + restSeconds(exercise) else 0
         TrackingMode.HOLD ->
-            if (set.durationSec > 0) set.durationSec + Methods.REST_SECONDS_PER_SET else 0
+            if (set.durationSec > 0) set.durationSec + restSeconds(exercise) else 0
         TrackingMode.DURATION, TrackingMode.DURATION_DISTANCE -> set.durationSec.coerceAtLeast(0)
     }
 
@@ -30,7 +34,7 @@ object CalorieCalculator {
         table.sortedBy { it.minKmh }.lastOrNull { kmh >= it.minKmh }?.met
 
     fun setKcal(exercise: Exercise, set: SetLog, weightKg: Double): Double =
-        if (!set.done) 0.0 else kcal(metFor(exercise, set), weightKg, setSeconds(exercise.mode, set))
+        if (!set.done) 0.0 else kcal(metFor(exercise, set), weightKg, setSeconds(exercise, set))
 
     fun exerciseKcal(log: ExerciseLog, weightKg: Double): Double =
         log.sets.sumOf { setKcal(log.exercise, it, weightKg) }

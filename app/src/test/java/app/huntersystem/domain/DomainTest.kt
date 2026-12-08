@@ -64,11 +64,37 @@ class DomainTest {
     @Test
     fun coolDownMatchesMuscles() {
         val steps = Routines.coolDownFor(listOf(Muscle.CHEST, Muscle.CHEST, Muscle.TRICEPS))
-        assertEquals("Easy walk", steps.first().name)
-        assertEquals("Doorway chest stretch", steps[1].name)
-        assertTrue(steps.any { it.name == "Overhead triceps stretch" })
-        assertEquals("Deep breathing", steps.last().name)
+        assertEquals("cooldown_walk", steps.first().exerciseId)
+        assertEquals("doorway_chest_stretch", steps[1].exerciseId)
+        assertTrue(steps.any { it.exerciseId == "overhead_triceps_stretch" })
+        assertEquals("deep_breathing", steps.last().exerciseId)
         assertEquals(3, Routines.coolDownFor(emptyList()).size)
+    }
+
+    @Test
+    fun routinesUseLibraryAndCountCalories() {
+        val lib = ExerciseLibrary(loadLibrary().exercises)
+        assertTrue(lib.section(Section.WARMUP_STRETCH).size >= 20)
+        // Every warm-up step resolves to a library exercise.
+        assertEquals(Routines.warmUp.size, Routines.resolve(Routines.warmUp, lib).size)
+        assertEquals(7, Routines.WARM_UP_MINUTES)
+        val routines = Routines.routineExercises(lib)
+        val warm = routines.first { it.id == Routines.WARM_UP_ID }
+        val cool = routines.first { it.id == Routines.COOL_DOWN_ID }
+        assertTrue("warm-up MET ${warm.met}", warm.met in 3.0..4.5)
+        assertTrue("cool-down MET ${cool.met}", cool.met in 1.8..3.0)
+        // Logged warm-up at 70 kg: 430 s at its MET.
+        val log = ExerciseLog(warm, listOf(SetLog(durationSec = Routines.warmUpSeconds, done = true)))
+        assertEquals(warm.met * 70 * Routines.warmUpSeconds / 3600.0, CalorieCalculator.exerciseKcal(log, 70.0), 0.001)
+    }
+
+    @Test
+    fun stretchHoldsHaveNoRest() {
+        val lib = loadLibrary().exercises.associateBy { it.id }
+        val stretch = lib.getValue("seated_hamstring_stretch")
+        val plank = lib.getValue("plank")
+        assertEquals(60, CalorieCalculator.setSeconds(stretch, SetLog(durationSec = 60)))
+        assertEquals(60 + Methods.REST_SECONDS_PER_SET, CalorieCalculator.setSeconds(plank, SetLog(durationSec = 60)))
     }
 
     @Test

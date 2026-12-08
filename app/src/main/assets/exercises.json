@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source": "MET values: 2024 Adult Compendium of Physical Activities (pacompendium.com). metRef = Compendium activity code; 'est' = estimated (Kabaddi has no Compendium entry; value borrowed from team handball 15330).",
+  "source": "MET values: 2024 Adult Compendium of Physical Activities (pacompendium.com). metRef = Compendium activity code; 'est' = estimated (Kabaddi has no Compendium entry, value borrowed from team handball 15330; deep breathing has none either, value set to that of sitting quietly).",
   "exercises": [
     {"id": "push_up", "name": "Push-ups", "section": "BODYWEIGHT", "primaryMuscles": ["CHEST"], "secondaryMuscles": ["TRICEPS", "SHOULDERS"], "equipment": "BODYWEIGHT", "mode": "REPS", "met": 3.8, "metRef": "02022"},
     {"id": "knee_push_up", "name": "Knee push-ups", "section": "BODYWEIGHT", "primaryMuscles": ["CHEST"], "secondaryMuscles": ["TRICEPS", "SHOULDERS"], "equipment": "BODYWEIGHT", "mode": "REPS", "met": 3.0, "metRef": "02056"},
@@ -151,6 +151,31 @@
     {"id": "golf", "name": "Golf (walking)", "section": "CARDIO_SPORTS", "primaryMuscles": ["CARDIO"], "secondaryMuscles": ["CORE"], "equipment": "BALL", "mode": "DURATION", "met": 4.3, "metRef": "15265", "isSport": true},
     {"id": "boxing_bag", "name": "Boxing (punching bag)", "section": "CARDIO_SPORTS", "primaryMuscles": ["SHOULDERS"], "secondaryMuscles": ["CARDIO", "CORE"], "equipment": "NONE", "mode": "DURATION", "met": 5.8, "metRef": "15110", "isSport": true},
     {"id": "martial_arts", "name": "Martial arts (karate, judo, taekwondo)", "section": "CARDIO_SPORTS", "primaryMuscles": ["FULL_BODY"], "secondaryMuscles": ["CARDIO"], "equipment": "NONE", "mode": "DURATION", "met": 10.3, "metRef": "15430", "isSport": true},
-    {"id": "rock_climbing", "name": "Rock climbing / bouldering", "section": "CARDIO_SPORTS", "primaryMuscles": ["BACK"], "secondaryMuscles": ["FOREARMS", "CORE"], "equipment": "NONE", "mode": "DURATION", "met": 5.8, "metRef": "15537", "isSport": true}
+    {"id": "rock_climbing", "name": "Rock climbing / bouldering", "section": "CARDIO_SPORTS", "primaryMuscles": ["BACK"], "secondaryMuscles": ["FOREARMS", "CORE"], "equipment": "NONE", "mode": "DURATION", "met": 5.8, "metRef": "15537", "isSport": true},
+    {"id": "march_in_place", "name": "March in place", "section": "WARMUP_STRETCH", "primaryMuscles": ["CARDIO"], "secondaryMuscles": ["QUADS"], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 3.5, "metRef": "02030"},
+    {"id": "arm_circles", "name": "Arm circles", "section": "WARMUP_STRETCH", "primaryMuscles": ["SHOULDERS"], "secondaryMuscles": [], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.8, "metRef": "02024"},
+    {"id": "hip_circles", "name": "Hip circles", "section": "WARMUP_STRETCH", "primaryMuscles": ["GLUTES"], "secondaryMuscles": ["CORE"], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.8, "metRef": "02024"},
+    {"id": "torso_twists", "name": "Standing torso twists", "section": "WARMUP_STRETCH", "primaryMuscles": ["CORE"], "secondaryMuscles": ["BACK"], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.8, "metRef": "02024"},
+    {"id": "leg_swings", "name": "Leg swings", "section": "WARMUP_STRETCH", "primaryMuscles": ["HAMSTRINGS"], "secondaryMuscles": ["GLUTES", "QUADS"], "equipment": "BODYWEIGHT", "mode": "REPS", "met": 3.5, "metRef": "02030"},
+    {"id": "inchworm", "name": "Inchworm walk-outs", "section": "WARMUP_STRETCH", "primaryMuscles": ["HAMSTRINGS"], "secondaryMuscles": ["SHOULDERS", "CORE"], "equipment": "BODYWEIGHT", "mode": "REPS", "met": 3.5, "metRef": "02030"},
+    {"id": "worlds_greatest_stretch", "name": "World's greatest stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["FULL_BODY"], "secondaryMuscles": ["HAMSTRINGS", "GLUTES"], "equipment": "BODYWEIGHT", "mode": "REPS", "met": 3.5, "metRef": "02030"},
+    {"id": "hip_openers", "name": "Hip openers (90/90 switches)", "section": "WARMUP_STRETCH", "primaryMuscles": ["GLUTES"], "secondaryMuscles": ["CORE"], "equipment": "BODYWEIGHT", "mode": "REPS", "met": 2.8, "metRef": "02024"},
+    {"id": "cat_cow", "name": "Cat-cow", "section": "WARMUP_STRETCH", "primaryMuscles": ["BACK"], "secondaryMuscles": ["CORE"], "equipment": "BODYWEIGHT", "mode": "REPS", "met": 2.3, "metRef": "02150"},
+    {"id": "doorway_chest_stretch", "name": "Doorway chest stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["CHEST"], "secondaryMuscles": ["SHOULDERS"], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02101"},
+    {"id": "childs_pose", "name": "Child's pose", "section": "WARMUP_STRETCH", "primaryMuscles": ["BACK"], "secondaryMuscles": ["SHOULDERS"], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02150"},
+    {"id": "cross_body_shoulder_stretch", "name": "Cross-body shoulder stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["SHOULDERS"], "secondaryMuscles": [], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02101"},
+    {"id": "overhead_triceps_stretch", "name": "Overhead triceps stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["TRICEPS"], "secondaryMuscles": [], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02101"},
+    {"id": "wall_biceps_stretch", "name": "Wall biceps stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["BICEPS"], "secondaryMuscles": ["CHEST"], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02101"},
+    {"id": "wrist_flexor_stretch", "name": "Wrist flexor stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["FOREARMS"], "secondaryMuscles": [], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02101"},
+    {"id": "cobra_stretch", "name": "Cobra stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["CORE"], "secondaryMuscles": ["BACK"], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02150"},
+    {"id": "standing_quad_stretch", "name": "Standing quad stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["QUADS"], "secondaryMuscles": [], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02101"},
+    {"id": "kneeling_hip_flexor_stretch", "name": "Kneeling hip flexor stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["QUADS"], "secondaryMuscles": ["GLUTES"], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02101"},
+    {"id": "seated_hamstring_stretch", "name": "Seated hamstring stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["HAMSTRINGS"], "secondaryMuscles": ["BACK"], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02101"},
+    {"id": "figure_four_stretch", "name": "Figure-4 glute stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["GLUTES"], "secondaryMuscles": [], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02101"},
+    {"id": "butterfly_stretch", "name": "Butterfly stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["GLUTES"], "secondaryMuscles": ["QUADS"], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02101"},
+    {"id": "wall_calf_stretch", "name": "Wall calf stretch", "section": "WARMUP_STRETCH", "primaryMuscles": ["CALVES"], "secondaryMuscles": [], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02101"},
+    {"id": "standing_forward_fold", "name": "Standing forward fold", "section": "WARMUP_STRETCH", "primaryMuscles": ["HAMSTRINGS"], "secondaryMuscles": ["BACK"], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 2.3, "metRef": "02101"},
+    {"id": "cooldown_walk", "name": "Easy walk (cool-down)", "section": "WARMUP_STRETCH", "primaryMuscles": ["CARDIO"], "secondaryMuscles": ["CALVES"], "equipment": "NONE", "mode": "HOLD", "met": 2.8, "metRef": "17152"},
+    {"id": "deep_breathing", "name": "Deep breathing", "section": "WARMUP_STRETCH", "primaryMuscles": ["FULL_BODY"], "secondaryMuscles": [], "equipment": "BODYWEIGHT", "mode": "HOLD", "met": 1.3, "metRef": "est"}
   ]
 }
