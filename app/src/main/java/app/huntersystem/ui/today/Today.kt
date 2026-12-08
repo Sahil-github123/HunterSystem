@@ -44,6 +44,7 @@ import app.huntersystem.ui.components.StatBlock
 import app.huntersystem.ui.components.SystemPanel
 import app.huntersystem.ui.nav.hunterViewModel
 import app.huntersystem.ui.theme.HunterColors
+import app.huntersystem.ui.trackers.TrackerCards
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -90,7 +91,7 @@ class TodayViewModel(c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun TodayScreen(onStartWorkout: () -> Unit, onOpenSession: (Long) -> Unit, onOpenCalendar: () -> Unit) {
+fun TodayScreen(onStartWorkout: () -> Unit, onOpenSession: (Long) -> Unit, onOpenCalendar: () -> Unit, onOpenFoods: (Long) -> Unit) {
     val vm = hunterViewModel { TodayViewModel(it) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val target = ui.profile?.sessionsPerWeekTarget ?: 4
@@ -130,6 +131,7 @@ fun TodayScreen(onStartWorkout: () -> Unit, onOpenSession: (Long) -> Unit, onOpe
                 Text(if (ui.hasActive) "Resume workout" else "Start workout", style = MaterialTheme.typography.titleMedium)
             }
         }
+        item { TrackerCards(day = WorkoutRepository.today(), onOpenFoods = onOpenFoods) }
         item { SectionHeader("Recent workouts") }
         if (ui.recent.isEmpty()) {
             item { EmptyNote("No workouts yet. Your first quest is waiting.") }

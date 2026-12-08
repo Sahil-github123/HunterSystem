@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -14,19 +16,62 @@ import androidx.room.RoomDatabase
         SetEntity::class,
         FavouriteEntity::class,
         CustomExerciseEntity::class,
+        FoodEntity::class,
+        FoodLogEntity::class,
+        WaterLogEntity::class,
+        SleepLogEntity::class,
+        WeeklySummaryEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class HunterDatabase : RoomDatabase() {
     abstract fun profileDao(): ProfileDao
     abstract fun workoutDao(): WorkoutDao
     abstract fun extrasDao(): ExerciseExtrasDao
+    abstract fun trackerDao(): TrackerDao
 
     companion object {
         const val FILE_NAME = "hunter.db"
 
+        /** v1 -> v2: protein/water target overrides, tracker tables and weekly summaries. Keeps all existing data. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `profile` ADD COLUMN `proteinTargetG` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `profile` ADD COLUMN `waterTargetMl` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `food` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `unit` TEXT NOT NULL, " +
+                        "`proteinG` REAL NOT NULL, `custom` INTEGER NOT NULL, `hidden` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `food_log` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `epochDay` INTEGER NOT NULL, " +
+                        "`foodId` TEXT NOT NULL, `name` TEXT NOT NULL, `servings` REAL NOT NULL, `proteinG` REAL NOT NULL, `loggedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_food_log_epochDay` ON `food_log` (`epochDay`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `water_log` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `epochDay` INTEGER NOT NULL, " +
+                        "`ml` INTEGER NOT NULL, `loggedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_water_log_epochDay` ON `water_log` (`epochDay`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `sleep_log` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `epochDay` INTEGER NOT NULL, " +
+                        "`bedMin` INTEGER NOT NULL, `wakeMin` INTEGER NOT NULL, `loggedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sleep_log_epochDay` ON `sleep_log` (`epochDay`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `weekly_summary` (`weekStart` INTEGER NOT NULL, `workouts` INTEGER NOT NULL, " +
+                        "`workoutDays` INTEGER NOT NULL, `kcal` REAL NOT NULL, `volumeKg` REAL NOT NULL, `reps` INTEGER NOT NULL, " +
+                        "`cardioSec` INTEGER NOT NULL, `distanceKm` REAL NOT NULL, `exerciseCounts` TEXT NOT NULL, " +
+                        "`proteinTotalG` REAL NOT NULL, `proteinDays` INTEGER NOT NULL, `waterTotalMl` INTEGER NOT NULL, " +
+                        "`waterDays` INTEGER NOT NULL, `sleepTotalMin` INTEGER NOT NULL, `sleepNights` INTEGER NOT NULL, " +
+                        "`sleepGoodNights` INTEGER NOT NULL, PRIMARY KEY(`weekStart`))"
+                )
+            }
+        }
+
         fun create(context: Context): HunterDatabase =
-            Room.databaseBuilder(context, HunterDatabase::class.java, FILE_NAME).build()
+            Room.databaseBuilder(context, HunterDatabase::class.java, FILE_NAME)
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

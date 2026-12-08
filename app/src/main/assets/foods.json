@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "source": "Approximate protein per serving. USDA FoodData Central, Indian Food Composition Tables (IFCT 2017) and typical product labels. Every value can be changed in the app.",
+  "foods": [
+    {"id": "milk_glass", "name": "Milk", "unit": "glass (250 ml)", "proteinG": 8.0},
+    {"id": "boiled_egg", "name": "Boiled egg", "unit": "egg", "proteinG": 6.3},
+    {"id": "egg_bhurji", "name": "Egg bhurji", "unit": "plate (2 eggs)", "proteinG": 13.0},
+    {"id": "omelette", "name": "Omelette", "unit": "2 eggs", "proteinG": 13.0},
+    {"id": "egg_white", "name": "Egg white", "unit": "white", "proteinG": 3.6},
+    {"id": "whey_scoop", "name": "Protein powder", "unit": "scoop (~30 g)", "proteinG": 24.0},
+    {"id": "protein_shake", "name": "Protein shake (scoop + milk)", "unit": "shake", "proteinG": 32.0},
+    {"id": "protein_bar", "name": "Protein bar", "unit": "bar", "proteinG": 20.0},
+    {"id": "paneer", "name": "Paneer", "unit": "100 g", "proteinG": 18.0},
+    {"id": "curd", "name": "Curd / dahi", "unit": "katori (150 g)", "proteinG": 5.0},
+    {"id": "greek_yogurt", "name": "Greek yogurt", "unit": "cup (150 g)", "proteinG": 15.0},
+    {"id": "dal", "name": "Dal", "unit": "katori", "proteinG": 7.0},
+    {"id": "rajma_chana", "name": "Rajma / chole", "unit": "katori", "proteinG": 9.0},
+    {"id": "soya_chunks", "name": "Soya chunks", "unit": "50 g dry", "proteinG": 26.0},
+    {"id": "tofu", "name": "Tofu", "unit": "100 g", "proteinG": 10.0},
+    {"id": "chicken_breast", "name": "Chicken breast (cooked)", "unit": "100 g", "proteinG": 31.0},
+    {"id": "chicken_curry", "name": "Chicken curry", "unit": "plate", "proteinG": 25.0},
+    {"id": "fish", "name": "Fish (cooked)", "unit": "100 g", "proteinG": 22.0},
+    {"id": "peanuts", "name": "Peanuts", "unit": "handful (30 g)", "proteinG": 7.7},
+    {"id": "peanut_butter", "name": "Peanut butter", "unit": "2 tbsp", "proteinG": 7.0},
+    {"id": "roti", "name": "Roti / chapati", "unit": "roti", "proteinG": 3.0},
+    {"id": "rice", "name": "Rice (cooked)", "unit": "cup", "proteinG": 4.0},
+    {"id": "oats", "name": "Oats", "unit": "40 g dry", "proteinG": 5.0}
+  ]
+}

@@ -26,6 +26,10 @@ data class ProfileEntity(
     val trackWater: Boolean,
     val trackSleep: Boolean,
     val createdAt: Long,
+    /** Own daily protein target in g; 0 = automatic. (Added in DB version 2.) */
+    val proteinTargetG: Int = 0,
+    /** Own daily water base in ml; 0 = automatic. (Added in DB version 2.) */
+    val waterTargetMl: Int = 0,
 )
 
 @Entity(tableName = "baseline")
@@ -132,3 +136,73 @@ data class CustomExerciseEntity(
 )
 
 data class ExerciseCount(val exerciseId: String, val sessions: Int)
+
+// ---------------------------------------------------------------- Trackers (DB version 2)
+
+/** User changes to bundled foods (same id, new protein value or hidden) and user-created foods. */
+@Entity(tableName = "food")
+data class FoodEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val unit: String,
+    val proteinG: Double,
+    val custom: Boolean,
+    val hidden: Boolean,
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "food_log", indices = [Index("epochDay")])
+data class FoodLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val epochDay: Long,
+    val foodId: String,
+    /** Name and protein are copied at logging time, so later edits to a food don't rewrite history. */
+    val name: String,
+    val servings: Double,
+    val proteinG: Double,
+    val loggedAt: Long,
+)
+
+@Entity(tableName = "water_log", indices = [Index("epochDay")])
+data class WaterLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val epochDay: Long,
+    val ml: Int,
+    val loggedAt: Long,
+)
+
+/** One night's sleep, filed under the day you woke up. Times are minutes after midnight. */
+@Entity(tableName = "sleep_log", indices = [Index("epochDay")])
+data class SleepLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val epochDay: Long,
+    val bedMin: Int,
+    val wakeMin: Int,
+    val loggedAt: Long,
+)
+
+/**
+ * Weekly roll-up kept after detailed logs older than the retention window are deleted.
+ * [weekStart] is the epoch day of that week's Monday. [exerciseCounts] is JSON: exercise id -> sessions.
+ */
+@Entity(tableName = "weekly_summary")
+data class WeeklySummaryEntity(
+    @PrimaryKey val weekStart: Long,
+    val workouts: Int,
+    val workoutDays: Int,
+    val kcal: Double,
+    val volumeKg: Double,
+    val reps: Int,
+    val cardioSec: Int,
+    val distanceKm: Double,
+    val exerciseCounts: String,
+    val proteinTotalG: Double,
+    val proteinDays: Int,
+    val waterTotalMl: Int,
+    val waterDays: Int,
+    val sleepTotalMin: Int,
+    val sleepNights: Int,
+    val sleepGoodNights: Int,
+)
+
+data class DayAmount(val epochDay: Long, val amount: Double)

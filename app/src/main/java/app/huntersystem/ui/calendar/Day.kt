@@ -35,6 +35,7 @@ import app.huntersystem.ui.components.Fmt
 import app.huntersystem.ui.components.SectionHeader
 import app.huntersystem.ui.nav.hunterViewModel
 import app.huntersystem.ui.today.SessionCard
+import app.huntersystem.ui.trackers.TrackerCards
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -52,7 +53,7 @@ class DayViewModel(private val c: AppContainer, val epochDay: Long) : ViewModel(
 /** One day's log, with "+" to add missed entries. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DayScreen(epochDay: Long, onBack: () -> Unit, onOpenWorkout: (Long) -> Unit, onEditWorkout: (Long) -> Unit) {
+fun DayScreen(epochDay: Long, onBack: () -> Unit, onOpenWorkout: (Long) -> Unit, onEditWorkout: (Long) -> Unit, onOpenFoods: (Long) -> Unit) {
     val vm = hunterViewModel(key = "day_$epochDay") { DayViewModel(it, epochDay) }
     val workouts by vm.workouts.collectAsStateWithLifecycle()
     val isToday = epochDay == WorkoutRepository.today()
@@ -83,6 +84,8 @@ fun DayScreen(epochDay: Long, onBack: () -> Unit, onOpenWorkout: (Long) -> Unit,
                     Text(if (isToday) " Log a finished workout" else " Add a missed workout")
                 }
             }
+            item { SectionHeader("Trackers") }
+            item { TrackerCards(day = epochDay, onOpenFoods = onOpenFoods) }
         }
     }
 }

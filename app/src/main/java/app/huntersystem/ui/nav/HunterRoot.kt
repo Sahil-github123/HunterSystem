@@ -35,6 +35,7 @@ import app.huntersystem.ui.calendar.DayScreen
 import app.huntersystem.ui.onboarding.OnboardingScreen
 import app.huntersystem.ui.profile.ProfileScreen
 import app.huntersystem.ui.today.TodayScreen
+import app.huntersystem.ui.trackers.FoodScreen
 import app.huntersystem.ui.train.ExercisePickerScreen
 import app.huntersystem.ui.train.SessionScreen
 import app.huntersystem.ui.train.SummaryScreen
@@ -55,12 +56,14 @@ object Routes {
     const val SUMMARY = "summary/{id}/{fresh}"
     const val CALENDAR = "calendar"
     const val DAY = "day/{day}"
+    const val FOOD = "food/{day}"
 
     /** [sessionId] -1 = the live workout. */
     fun picker(add: Boolean, sessionId: Long = -1) = "picker/$add/$sessionId"
     fun summary(id: Long, fresh: Boolean) = "summary/$id/$fresh"
     fun edit(id: Long) = "edit/$id"
     fun day(epochDay: Long) = "day/$epochDay"
+    fun food(epochDay: Long) = "food/$epochDay"
 }
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -125,6 +128,7 @@ fun HunterRoot() {
                     onStartWorkout = { nav.navigate(Routes.SESSION) { launchSingleTop = true } },
                     onOpenSession = { nav.navigate(Routes.summary(it, false)) },
                     onOpenCalendar = { nav.navigate(Routes.CALENDAR) { launchSingleTop = true } },
+                    onOpenFoods = { nav.navigate(Routes.food(it)) },
                 )
             }
             composable(Routes.TRAIN) {
@@ -177,7 +181,12 @@ fun HunterRoot() {
                     onBack = { nav.popBackStack() },
                     onOpenWorkout = { nav.navigate(Routes.summary(it, false)) },
                     onEditWorkout = { nav.navigate(Routes.edit(it)) },
+                    onOpenFoods = { nav.navigate(Routes.food(it)) },
                 )
+            }
+            composable(Routes.FOOD, arguments = listOf(navArgument("day") { type = NavType.LongType })) { entry ->
+                val day = entry.arguments?.getLong("day") ?: 0L
+                FoodScreen(day = day, onBack = { nav.popBackStack() })
             }
             composable(
                 Routes.SUMMARY,

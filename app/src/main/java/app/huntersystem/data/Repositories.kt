@@ -48,7 +48,8 @@ class ProfileRepository(private val dao: ProfileDao) {
     suspend fun current(): Profile? = dao.get()?.toDomain()
 
     suspend fun save(p: Profile) {
-        val createdAt = dao.get()?.createdAt ?: System.currentTimeMillis()
+        val existing = dao.get()
+        val createdAt = existing?.createdAt ?: System.currentTimeMillis()
         dao.upsert(
             ProfileEntity(
                 name = p.name.trim(),
@@ -65,6 +66,8 @@ class ProfileRepository(private val dao: ProfileDao) {
                 trackWater = p.trackWater,
                 trackSleep = p.trackSleep,
                 createdAt = createdAt,
+                proteinTargetG = existing?.proteinTargetG ?: 0,
+                waterTargetMl = existing?.waterTargetMl ?: 0,
             )
         )
     }
@@ -77,7 +80,10 @@ class ProfileRepository(private val dao: ProfileDao) {
     suspend fun baselinesNow(): Map<String, Baseline> =
         dao.getBaselines().associate { it.exerciseId to Baseline(it.exerciseId, it.reps, it.holdSeconds, it.weightKg) }
 
-    private fun ProfileEntity.toDomain() = Profile(
+    private fun ProfileEntity.toDomain() = toDomain(this)
+
+    companion object {
+        fun toDomain(e: ProfileEntity) = with(e) { Profile(
         name = name,
         sex = enumOr(sex, Sex.MALE),
         age = age,
@@ -91,7 +97,8 @@ class ProfileRepository(private val dao: ProfileDao) {
         trackProtein = trackProtein,
         trackWater = trackWater,
         trackSleep = trackSleep,
-    )
+    ) }
+    }
 }
 
 inline fun <reified T : Enum<T>> enumOr(name: String, fallback: T): T =

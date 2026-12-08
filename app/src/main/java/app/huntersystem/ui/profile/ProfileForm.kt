@@ -214,8 +214,8 @@ fun TrackerToggles(d: ProfileDraft, onChange: (ProfileDraft) -> Unit) {
         ToggleRow("Water", "Glass / bottle buttons and a daily target.", d.trackWater) { onChange(d.copy(trackWater = it)) }
         ToggleRow("Sleep", "Bedtime, wake time and a sleep-quality rating.", d.trackSleep) { onChange(d.copy(trackSleep = it)) }
         Text(
-            "Workout tracking is always on. A tracker that is off is hidden, stores nothing, and never lowers your score. " +
-                "These trackers arrive in the next update; your choice is saved now.",
+            "Workout tracking is always on. A tracker that is off is hidden from Today and the calendar, stores nothing new, " +
+                "and never lowers your score. Turning it back on shows your earlier entries again.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp),

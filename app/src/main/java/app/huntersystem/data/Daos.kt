@@ -166,3 +166,54 @@ interface ExerciseExtrasDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCustomExercise(e: CustomExerciseEntity)
 }
+
+@Dao
+interface TrackerDao {
+    @Query("SELECT * FROM food")
+    fun observeFoods(): Flow<List<FoodEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFood(food: FoodEntity)
+
+    @Query("SELECT * FROM food WHERE id = :id")
+    suspend fun getFood(id: String): FoodEntity?
+
+    @Query("SELECT * FROM food_log WHERE epochDay = :day ORDER BY loggedAt")
+    fun observeFoodLog(day: Long): Flow<List<FoodLogEntity>>
+
+    @Insert
+    suspend fun insertFoodLog(e: FoodLogEntity): Long
+
+    @Query("DELETE FROM food_log WHERE id = :id")
+    suspend fun deleteFoodLog(id: Long)
+
+    @Query("SELECT foodId FROM food_log WHERE epochDay >= :fromDay GROUP BY foodId ORDER BY COUNT(*) DESC LIMIT 8")
+    fun observeFrequentFoodIds(fromDay: Long): Flow<List<String>>
+
+    @Query("SELECT epochDay, SUM(proteinG) AS amount FROM food_log GROUP BY epochDay")
+    fun observeProteinByDay(): Flow<List<DayAmount>>
+
+    @Query("SELECT * FROM water_log WHERE epochDay = :day ORDER BY loggedAt")
+    fun observeWaterLog(day: Long): Flow<List<WaterLogEntity>>
+
+    @Insert
+    suspend fun insertWater(e: WaterLogEntity): Long
+
+    @Query("DELETE FROM water_log WHERE id = :id")
+    suspend fun deleteWater(id: Long)
+
+    @Query("SELECT epochDay, SUM(ml) AS amount FROM water_log GROUP BY epochDay")
+    fun observeWaterByDay(): Flow<List<DayAmount>>
+
+    @Query("SELECT * FROM sleep_log WHERE epochDay = :day ORDER BY loggedAt DESC LIMIT 1")
+    fun observeSleep(day: Long): Flow<SleepLogEntity?>
+
+    @Query("DELETE FROM sleep_log WHERE epochDay = :day")
+    suspend fun deleteSleepForDay(day: Long)
+
+    @Insert
+    suspend fun insertSleep(e: SleepLogEntity): Long
+
+    @Query("SELECT DISTINCT epochDay FROM sleep_log")
+    fun observeSleepDays(): Flow<List<Long>>
+}

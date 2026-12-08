@@ -6,9 +6,10 @@ import app.huntersystem.data.DayMark
 import app.huntersystem.data.ExerciseRepository
 import app.huntersystem.data.HunterDatabase
 import app.huntersystem.data.ProfileRepository
+import app.huntersystem.data.TrackerRepository
 import app.huntersystem.data.WorkoutRepository
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 
 class HunterApp : Application() {
     lateinit var container: AppContainer
@@ -27,6 +28,12 @@ class AppContainer(context: Context) {
     val exercises = ExerciseRepository(context, db.extrasDao(), db.workoutDao())
     val workouts = WorkoutRepository(db.workoutDao(), exercises, profiles)
 
-    /** Per-day markers for the calendar. */
-    val dayMarks: Flow<Map<Long, DayMark>> = workouts.workoutDays.map { days -> days.associateWith { DayMark(workout = true) } }
+    val trackers = TrackerRepository(context, db.trackerDao(), db.extrasDao(), db.profileDao(), workouts)
+
+    /** Per-day markers for the calendar: workouts plus any tracker entries. */
+    val dayMarks: Flow<Map<Long, DayMark>> = combine(
+        workouts.workoutDays, trackers.proteinDays, trackers.waterDays, trackers.sleepDays,
+    ) { w, p, wa, s ->
+        (w + p + wa + s).associateWith { d -> DayMark(workout = d in w, protein = d in p, water = d in wa, sleep = d in s) }
+    }
 }

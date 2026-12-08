@@ -128,4 +128,43 @@ class DomainTest {
         assertEquals("120–230 cm", Profile.heightError("5.9"))
         assertEquals("30–250 kg", Profile.weightError("400"))
     }
+
+    @Test
+    fun sleepRatings() {
+        // Sahil's example: 1:00 AM -> 8:00 AM = 7 h, midpoint 4:30 -> Good.
+        val a = SleepRules.rate(60, 8 * 60)
+        assertEquals(420, a.durationMin)
+        assertEquals(270, a.midpointMin)
+        assertEquals(Rating.GOOD, a.overall)
+        // 11 PM -> 4 AM: 5 h -> Poor duration.
+        assertEquals(Rating.POOR, SleepRules.rate(23 * 60, 4 * 60).overall)
+        // 4 AM -> 12 PM: 8 h but midpoint 8:00 -> Poor timing.
+        val c = SleepRules.rate(4 * 60, 12 * 60)
+        assertEquals(Rating.GOOD, c.durationRating)
+        assertEquals(Rating.POOR, c.timingRating)
+        // 2 AM -> 10 AM: midpoint 6:00 -> Fair.
+        assertEquals(Rating.FAIR, SleepRules.rate(2 * 60, 10 * 60).overall)
+        // Daytime nap 9 AM -> 4 PM.
+        assertEquals(Rating.POOR, SleepRules.rate(9 * 60, 16 * 60).timingRating)
+    }
+
+    @Test
+    fun targets() {
+        val p = Profile(weightKg = 72.0, goal = Goal.BUILD_MUSCLE, sex = Sex.MALE)
+        assertEquals(115, Targets.proteinG(p)) // 72 * 1.6 = 115.2 -> 115
+        assertEquals(130, Targets.proteinG(p.copy(goal = Goal.LOSE_WEIGHT))) // 129.6 -> 130
+        assertEquals(150, Targets.proteinG(p, overrideG = 150))
+        assertEquals(2000, Targets.waterMl(p, workedOut = false))
+        assertEquals(2500, Targets.waterMl(p, workedOut = true))
+        assertEquals(2100, Targets.waterMl(p.copy(sex = Sex.FEMALE), workedOut = true))
+        assertEquals(3500, Targets.waterMl(p, workedOut = true, overrideMl = 3000))
+    }
+
+    @Test
+    fun foodsParse() {
+        val file = ExerciseLibrary.json.decodeFromString(FoodLibraryFile.serializer(), File("src/main/assets/foods.json").readText())
+        assertTrue(file.foods.size >= 20)
+        assertEquals(file.foods.size, file.foods.map { it.id }.toSet().size)
+        assertTrue(file.foods.any { it.id == "egg_bhurji" })
+    }
 }
