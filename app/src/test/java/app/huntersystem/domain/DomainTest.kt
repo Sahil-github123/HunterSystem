@@ -204,4 +204,88 @@ class DomainTest {
         assertEquals(6, merged.workouts)
         assertEquals(4, merged.exerciseCounts["push_up"])
     }
+
+    // ---------------------------------------------------------------- Phase 3: recommender
+
+    private fun lib() = ExerciseLibrary(loadLibrary().exercises)
+
+    @Test
+    fun templatesOnlyUseLibraryExercises() {
+        val ids = loadLibrary().exercises.map { it.id }.toSet()
+        assertEquals(emptySet<String>(), Templates.allIds - ids)
+    }
+
+    @Test
+    fun weightedDoubleProgression() {
+        val bench = lib()["bench_press_barbell"]!!
+        val g = Goal.BUILD_MUSCLE
+        // every set at the top of 8-12 -> +2.5 kg, back to 8 reps
+        val up = Progression.next(bench, g, List(3) { SetLog(reps = 12, weightKg = 40.0) }, null)
+        assertEquals(List(3) { SetLog(reps = 8, weightKg = 42.5) }, up.sets)
+        // inside the range -> same weight, lowest set + 1
+        val same = Progression.next(bench, g, listOf(SetLog(reps = 10, weightKg = 40.0), SetLog(reps = 9, weightKg = 40.0), SetLog(reps = 8, weightKg = 40.0)), null)
+        assertEquals(List(3) { SetLog(reps = 9, weightKg = 40.0) }, same.sets)
+        // far under the range -> 10% lighter, rounded to 2.5 kg
+        val down = Progression.next(bench, g, List(3) { SetLog(reps = 4, weightKg = 40.0) }, null)
+        assertEquals(35.0, down.sets.first().weightKg, 0.0)
+        // first time with a baseline -> baseline weight at the bottom of the range
+        val first = Progression.next(bench, g, emptyList(), Baseline("bench_press_barbell", weightKg = 50.0))
+        assertEquals(SetLog(reps = 8, weightKg = 50.0), first.sets.first())
+    }
+
+    @Test
+    fun bodyweightHoldAndCardioProgression() {
+        val l = lib()
+        val pushUp = l["push_up"]!!
+        assertEquals(4, Progression.next(pushUp, Goal.BUILD_MUSCLE, List(3) { SetLog(reps = 15) }, null).sets.size)
+        assertEquals(List(3) { SetLog(reps = 11) }, Progression.next(pushUp, Goal.BUILD_MUSCLE, listOf(SetLog(reps = 12), SetLog(reps = 10)), null).sets.let { it.take(3) })
+        assertEquals(14, Progression.next(pushUp, Goal.BUILD_MUSCLE, emptyList(), Baseline("push_up", reps = 20)).sets.first().reps)
+        val plank = l["plank"]!!
+        assertEquals(35, Progression.next(plank, Goal.BUILD_MUSCLE, listOf(SetLog(durationSec = 30), SetLog(durationSec = 30)), null).sets.first().durationSec)
+        assertEquals(4, Progression.next(plank, Goal.BUILD_MUSCLE, List(3) { SetLog(durationSec = 60) }, null).sets.size)
+        val jog = l["jogging"]!!
+        assertEquals(22 * 60, Progression.next(jog, Goal.LOSE_WEIGHT, listOf(SetLog(durationSec = 20 * 60)), null).sets.single().durationSec)
+        assertEquals(PlanRules.CARDIO_MAX_MIN * 60, Progression.next(jog, Goal.LOSE_WEIGHT, listOf(SetLog(durationSec = 39 * 60)), null).sets.single().durationSec)
+    }
+
+    @Test
+    fun weeklyScheduleSpreadsSessions() {
+        val monday = Retention.weekStart(20_000)
+        val four = Scheduler.week(monday, FrequencyType.DAYS_PER_WEEK, 4, emptySet(), false, emptyList())
+        assertEquals(listOf(0L, 2L, 4L, 6L), four.filter { it.status == DayStatus.TRAIN }.map { it.epochDay - monday })
+        // Logged Mon+Tue (ignored the plan) -> rest Wed, then the rest of the week reshapes.
+        val wed = monday + 2
+        val adapted = Scheduler.week(wed, FrequencyType.DAYS_PER_WEEK, 4, setOf(monday, monday + 1), false, emptyList())
+        assertEquals(DayStatus.REST, adapted.first { it.epochDay == wed }.status)
+        assertEquals(2, adapted.count { it.status == DayStatus.TRAIN })
+        // Sport takes a slot: Saturday is rest in M/W/F/Su, so Sunday becomes football.
+        val sport = Scheduler.week(monday, FrequencyType.DAYS_PER_WEEK, 4, emptySet(), false, listOf("football"))
+        assertEquals(DayPlan(monday + 6, DayStatus.SPORT, "football"), sport.last())
+        // Already played this week -> no sport slot.
+        assertTrue(Scheduler.week(monday, FrequencyType.DAYS_PER_WEEK, 4, emptySet(), true, listOf("football")).none { it.status == DayStatus.SPORT })
+        // Alternate days: never two in a row.
+        val alt = Scheduler.week(monday, FrequencyType.ALTERNATE, 4, emptySet(), false, emptyList()).filter { it.status == DayStatus.TRAIN }.map { it.epochDay - monday }
+        assertEquals(listOf(0L, 2L, 4L, 6L), alt)
+    }
+
+    @Test
+    fun rotationAndExercisePicks() {
+        val l = lib()
+        val split = PlanRules.splitFor(5)
+        // Chest was trained yesterday, nothing else ever -> Pull (first never-trained type).
+        assertEquals(DayType.PULL, Recommender.nextDayType(split, Recommender.lastTrained(listOf(100L to "bench_press_barbell"), l)))
+        val none = Recommender.build(DayType.FULL_BODY, Venue.GYM, Goal.BUILD_MUSCLE, l, emptyMap(), emptyMap(), emptyMap(), 70.0)
+        assertEquals("back_squat_barbell", none.items.first().exercise.id)
+        assertEquals(6, none.items.size)
+        // Did goblet squats recently -> the plan follows you.
+        val follow = Recommender.build(DayType.FULL_BODY, Venue.GYM, Goal.BUILD_MUSCLE, l, mapOf("goblet_squat" to 100L), emptyMap(), emptyMap(), 70.0)
+        assertEquals("goblet_squat", follow.items.first().exercise.id)
+        // Home with 0 pull-ups in the baseline -> no pull-ups suggested; lose weight adds a cardio finisher.
+        val home = Recommender.build(DayType.UPPER, Venue.HOME, Goal.LOSE_WEIGHT, l, emptyMap(), emptyMap(), mapOf("pull_up" to Baseline("pull_up", reps = 0)), 70.0)
+        assertTrue(home.items.none { it.exercise.id == "pull_up" })
+        assertTrue(home.items.none { it.exercise.section == Section.GYM })
+        assertEquals(Section.CARDIO_SPORTS, home.items.last().exercise.section)
+        assertTrue(home.minutes > Routines.WARM_UP_MINUTES && home.kcal > 0)
+        assertTrue(Recommender.methodText(Goal.BUILD_MUSCLE).contains("+${PlanRules.WEIGHT_STEP_KG} kg"))
+    }
 }

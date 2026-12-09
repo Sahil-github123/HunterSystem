@@ -145,6 +145,8 @@ data class CustomExerciseEntity(
 
 data class ExerciseCount(val exerciseId: String, val sessions: Int)
 
+data class DayExercise(val epochDay: Long, val exerciseId: String)
+
 // ---------------------------------------------------------------- Trackers (DB version 2)
 
 /** User changes to bundled foods (same id, new protein value or hidden) and user-created foods. */

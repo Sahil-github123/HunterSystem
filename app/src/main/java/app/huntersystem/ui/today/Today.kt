@@ -25,6 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -33,8 +35,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.huntersystem.AppContainer
 import app.huntersystem.data.SessionEntity
+import app.huntersystem.data.TodayPlan
 import app.huntersystem.data.WorkoutRepository
 import app.huntersystem.domain.Profile
+import app.huntersystem.domain.Venue
 import app.huntersystem.domain.WorkoutStats
 import app.huntersystem.ui.components.AnimatedNumber
 import app.huntersystem.ui.components.EmptyNote
@@ -49,6 +53,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
@@ -64,7 +69,7 @@ data class TodayUi(
     val recent: List<SessionEntity> = emptyList(),
 )
 
-class TodayViewModel(c: AppContainer) : ViewModel() {
+class TodayViewModel(private val c: AppContainer) : ViewModel() {
     private val weekStartMillis: Long = LocalDate.now()
         .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -88,12 +93,40 @@ class TodayViewModel(c: AppContainer) : ViewModel() {
             recent = recent,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUi())
+
+    private val plans = c.plans
+
+    val plan: StateFlow<TodayPlan?> = plans.today
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    var starting by mutableStateOf(false)
+        private set
+
+    fun setVenue(v: Venue) {
+        plans.venueChoice.value = v
+    }
+
+    /** Creates the workout from the plan, then opens it. */
+    fun startPlan(onStarted: () -> Unit) {
+        val p = plan.value ?: return
+        if (starting) return
+        starting = true
+        viewModelScope.launch {
+            try {
+                plans.start(p.session)
+                onStarted()
+            } finally {
+                starting = false
+            }
+        }
+    }
 }
 
 @Composable
 fun TodayScreen(onStartWorkout: () -> Unit, onOpenSession: (Long) -> Unit, onOpenCalendar: () -> Unit, onOpenFoods: (Long) -> Unit) {
     val vm = hunterViewModel { TodayViewModel(it) }
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val plan by vm.plan.collectAsStateWithLifecycle()
     val target = ui.profile?.sessionsPerWeekTarget ?: 4
 
     LazyColumn(
@@ -125,10 +158,24 @@ fun TodayScreen(onStartWorkout: () -> Unit, onOpenSession: (Long) -> Unit, onOpe
             }
         }
         item {
-            Button(onClick = onStartWorkout, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.size(8.dp))
-                Text(if (ui.hasActive) "Resume workout" else "Start workout", style = MaterialTheme.typography.titleMedium)
+            val p = plan
+            if (p == null) {
+                // Plan still loading (first frame): keep a working start button.
+                Button(onClick = onStartWorkout, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(if (ui.hasActive) "Resume workout" else "Start workout", style = MaterialTheme.typography.titleMedium)
+                }
+            } else {
+                PlanCard(
+                    plan = p,
+                    hasActive = ui.hasActive,
+                    starting = vm.starting,
+                    onStartPlan = { vm.startPlan(onStartWorkout) },
+                    onStartEmpty = onStartWorkout,
+                    onResume = onStartWorkout,
+                    onVenue = vm::setVenue,
+                )
             }
         }
         item { TrackerCards(day = WorkoutRepository.today(), onOpenFoods = onOpenFoods) }

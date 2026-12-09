@@ -1,6 +1,8 @@
 # Hunter System: project state
 
-_Last updated: end of Phase 2 (v0.4.0), 8 Dec 2026_
+_Last updated: end of Phase 3 (v0.5.0), 9 Dec 2026_
+
+Repo: github.com/Sahil-github123/HunterSystem (branch `main`).
 
 ## Decisions so far
 - **Stack:** Kotlin + Jetpack Compose (Material 3), single `app` module. minSdk 26 (Android 8.0), target/compile SDK 35.
@@ -15,6 +17,13 @@ _Last updated: end of Phase 2 (v0.4.0), 8 Dec 2026_
 - **MET source:** 2024 Adult Compendium of Physical Activities (pacompendium.com). Each exercise stores its Compendium code in `metRef`.
 - **Protein target:** 1.6 g/kg (build muscle / maintain) or 1.8 g/kg (lose weight), rounded to 5 g; can be overridden. Sources: ISSN position stand (Jäger 2017), Morton 2018 meta-analysis.
 - **Water target:** 2.0 L (men) / 1.6 L (women) base from EFSA 2010 drinking-water share, +0.5 L on workout days; can be overridden. Glass = 250 ml, bottle = 500 ml.
+- **Workout length:** asked when you finish (defaults to the time since you started), editable later by tapping the duration on any summary. Calories don't depend on it.
+- **Recommender (Phase 3):** rules in `domain/Recommender.kt` (`PlanRules` holds every number).
+  - Double progression: weighted 8–12 reps (build) / 12–15 (lose); +1 rep per session until every set hits the top, then +2.5 kg; 10% lighter if 3+ reps under the range. Bodyweight 8–15 / 12–20, then +1 set (max 5). Holds +5 s to 60 s, then +1 set. Cardio +2 min to 40 min.
+  - Always starts from the last logged sets of that exercise (or the baseline test, or the bottom of the range). Manually added exercises get the same pre-fill.
+  - Schedule: daily = every day; alternate = not two days in a row; X/week = rest after a training day unless the remaining sessions no longer fit. Split: ≤3/week full body, 4 upper/lower, 5+ push/pull/legs; the next day type is whichever key muscles rested longest in the log.
+  - Exercise picks: fixed slots per day type with Gym and Home candidates; anything you did in the last 60 days wins. "Both" users get a Gym/Home switch (default: where the last workout was).
+  - Sports: once a week (Saturday, else Sunday, else last planned day). Takes a training slot at 3+/week, otherwise a bonus on a weekend rest day. Skipped if a sport is already logged that week.
 - **Sleep rating:** duration 7–9 h good, 6–7 / 9–10 h fair, else poor; timing by sleep midpoint (00:00–05:00 good). The timing window is an app rule of thumb. A night is filed under the day you woke up.
 
 ## Library versions
@@ -33,12 +42,12 @@ HunterSystem/
     MainActivity.kt
     domain/                            pure Kotlin: models, calories, routines, trackers, retention
       Exercise.kt Profile.kt Workout.kt Methods.kt CalorieCalculator.kt Routines.kt ExerciseLibrary.kt
-      Trackers.kt (foods, targets, sleep rules)  Retention.kt (weekly roll-up)
+      Trackers.kt (foods, targets, sleep rules)  Retention.kt (weekly roll-up)  Recommender.kt (plan rules)
     data/                              Room database + repositories
-      Entities.kt Daos.kt HunterDatabase.kt Repositories.kt TrackerRepository.kt DataRepository.kt
+      Entities.kt Daos.kt HunterDatabase.kt Repositories.kt TrackerRepository.kt DataRepository.kt PlanRepository.kt
     ui/
       theme/ components/ nav/ onboarding/ today/ train/ profile/ calendar/ trackers/
-  app/src/test/.../DomainTest.kt       16 unit tests for the maths, routines, trackers and roll-up
+  app/src/test/.../DomainTest.kt       21 unit tests for the maths, routines, trackers, roll-up and recommender
   docs/PROJECT_STATE.md                this file
 ```
 
@@ -55,10 +64,10 @@ HunterSystem/
 ## What works
 - **Phase 1:** onboarding; Today (kcal, weekly sessions vs target, streak); workout logging with warm-up card, multi-select picker, smart pre-fill, steppers, live kcal, finish summary with matched cool-down; library with search, favourites, frequently done, custom exercises; history; profile.
 - **Phase 2:** warm-up/cool-down calories; edit/delete any workout; calendar with month grid and dots (workout, protein, water, sleep); day view with "add a missed workout" and trackers for that day; protein tracker (quick picks, food list, custom foods, editable values, undo); water tracker (glass/bottle/custom ml, undo); sleep tracker (bed/wake times, duration + timing rating, tip); 12-month roll-up; backup share/save/import; delete all data.
+- **Phase 3:** Today's quest card with the week strip (✓ done, ● planned, ★ sport, – rest), today's exercises with sets/reps/kg and the reason for each, time and kcal estimate, one-tap start that pre-fills the workout, rest-day reason with "Train anyway", Gym/Home switch, "How your plan works" info.
 
 ## Roadmap
-- **Phase 3 (next):** recommender (double progression from logged sets, weekly schedule from frequency, rest days, sports slots, Gym/Home/Both filter)
-- Phase 4: Hunter Rank, leaderboard and rivals config, badges, titles
+- **Phase 4 (next):** Hunter Rank, leaderboard and rivals config, badges, titles
 - Phase 5: About & Methods page, **Recap** (6-month and yearly "Wrapped"-style summary, viewable any time), UI polish, light mode, gallery avatar
 - Phase 6: signed release APK, shrinking, updates without data loss
 

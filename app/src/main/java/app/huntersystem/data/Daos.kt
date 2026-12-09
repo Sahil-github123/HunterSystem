@@ -131,6 +131,16 @@ abstract class WorkoutDao {
     )
     abstract fun observeExerciseCounts(fromMillis: Long): Flow<List<ExerciseCount>>
 
+    /** (day, exercise) pairs from finished workouts since [fromDay]: feeds the recommender's rotation and picks. */
+    @Query(
+        """
+        SELECT s.epochDay AS epochDay, se.exerciseId AS exerciseId
+        FROM session_exercise se JOIN workout_session s ON s.id = se.sessionId
+        WHERE s.status = 'DONE' AND s.epochDay >= :fromDay
+        """
+    )
+    abstract fun observeDayExercises(fromDay: Long): Flow<List<DayExercise>>
+
     @Query("SELECT COUNT(*) FROM session_exercise WHERE sessionId = :sessionId")
     abstract suspend fun countItems(sessionId: Long): Int
 

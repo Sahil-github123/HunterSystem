@@ -10,7 +10,9 @@ import app.huntersystem.domain.ExerciseLog
 import app.huntersystem.domain.FrequencyType
 import app.huntersystem.domain.Goal
 import app.huntersystem.domain.Muscle
+import app.huntersystem.domain.PlannedSession
 import app.huntersystem.domain.Profile
+import app.huntersystem.domain.Progression
 import app.huntersystem.domain.Routines
 import app.huntersystem.domain.Section
 import app.huntersystem.domain.SetDefaults
@@ -309,6 +311,7 @@ class WorkoutRepository(
     suspend fun addExercises(sessionId: Long, exerciseIds: List<String>) {
         val lib = exercises.library.first()
         val baselines = profiles.baselinesNow()
+        val goal = profiles.current()?.goal ?: Goal.BUILD_MUSCLE
         val session = dao.getSession(sessionId)
         // In a finished workout, new sets start ticked: you are recording what you already did.
         val startDone = session?.status == SessionEntity.DONE
@@ -317,13 +320,31 @@ class WorkoutRepository(
             val ex = lib[id] ?: continue
             pos++
             val itemId = dao.insertItem(SessionExerciseEntity(sessionId = sessionId, exerciseId = id, position = pos))
-            val last = dao.lastDoneSets(id).firstOrNull()?.toRow()?.log
-            val seed = last
-                ?: baselines[id]?.let { SetDefaults.fromBaseline(ex.mode, it) }
-                ?: SetDefaults.forMode(ex.mode)
-            dao.insertSet(seed.copy(done = startDone).toEntity(itemId, 0))
+            // Pre-fill with the next step of the progression (from what you logged last time, or your baseline).
+            val last = dao.lastDoneSets(id).map { it.toRow().log }
+            val sets = Progression.next(ex, goal, last, baselines[id]).sets
+            sets.forEachIndexed { i, set -> dao.insertSet(set.copy(done = startDone).toEntity(itemId, i)) }
         }
         refreshTotals(sessionId)
+    }
+
+    /** Done sets from the most recent finished workout with each of [ids]. */
+    suspend fun lastSetsFor(ids: Collection<String>): Map<String, List<SetLog>> =
+        ids.associateWith { id -> dao.lastDoneSets(id).map { it.toRow().log } }
+
+    /**
+     * Starts a workout pre-filled with a recommended plan (sets not ticked yet). If a workout is already running,
+     * returns it unchanged so nothing is lost.
+     */
+    suspend fun startPlanned(plan: PlannedSession): Long {
+        dao.getActive()?.let { return it.id }
+        val sessionId = startOrResume()
+        plan.items.forEachIndexed { pos, p ->
+            val itemId = dao.insertItem(SessionExerciseEntity(sessionId = sessionId, exerciseId = p.exercise.id, position = pos))
+            p.prescription.sets.forEachIndexed { i, set -> dao.insertSet(set.copy(done = false).toEntity(itemId, i)) }
+        }
+        refreshTotals(sessionId)
+        return sessionId
     }
 
     /** Adds a set copying the previous one, so repeating a set is a single tap. */
