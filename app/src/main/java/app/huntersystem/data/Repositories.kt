@@ -369,7 +369,12 @@ class WorkoutRepository(
      * Drops unticked sets and empty exercises, stores totals and marks the session DONE.
      * Also used when you finish editing an old workout. Returns null (and deletes the session) if nothing was done.
      */
-    suspend fun finish(sessionId: Long): Long? {
+    /**
+     * Ends a live workout (or saves an edited one). [minutes], if given, is how long the user says they trained:
+     * the workout is stored as ending now and starting that many minutes earlier, so logging everything at the end
+     * still records the real length. Calories don't depend on it (they come from the sets).
+     */
+    suspend fun finish(sessionId: Long, minutes: Int? = null): Long? {
         dao.deleteUndoneSets(sessionId)
         dao.deleteEmptyItems(sessionId)
         val s = dao.getSession(sessionId) ?: return null
@@ -378,7 +383,9 @@ class WorkoutRepository(
             return null
         }
         if (s.status != SessionEntity.DONE) {
-            dao.updateSession(s.copy(status = SessionEntity.DONE, endedAt = System.currentTimeMillis()))
+            val end = System.currentTimeMillis()
+            val start = minutes?.let { end - it.coerceIn(1, 24 * 60) * 60_000L } ?: s.startedAt
+            dao.updateSession(s.copy(status = SessionEntity.DONE, startedAt = start, endedAt = end))
         }
         refreshTotals(sessionId)
         return sessionId

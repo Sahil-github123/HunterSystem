@@ -24,13 +24,15 @@ object Methods {
             kcal = MET × body weight (kg) × hours.
 
             • Each exercise has a MET value (how many times harder than resting it is) from the $MET_SOURCE.
-            • Your body weight right now: $w kg.
+            • Body weight used: $w kg. Each workout keeps your weight from that day, so old numbers don't change when your weight does.
             • Rep exercises: each set counts as (reps × $SECONDS_PER_REP s) + $REST_SECONDS_PER_SET s rest.
             • Holds (plank): seconds held + $REST_SECONDS_PER_SET s rest per set.
             • Warm-up & stretching moves: just the time they take, with no rest added.
             • Warm-up and cool-down routines: their minutes × the time-weighted average MET of their steps.
             • Cardio and sports: the minutes you log. If you also log distance for walking, running or cycling, the MET is picked from the Compendium's speed table.
             • Only sets you tick as done are counted. Lifted weight doesn't change the estimate, because the MET method is based on time and body weight.
+            • The workout's length is shown for your records; calories come from the sets above, so logging late doesn't change them.
+            • Volume = kg × reps, summed over weighted sets.
 
             Example: 3 sets of 10 push-ups (MET 3.8) at $w kg ≈ ${
             CalorieCalculator.kcal(3.8, weightKg, 3 * (10 * SECONDS_PER_REP + REST_SECONDS_PER_SET)).roundToInt()

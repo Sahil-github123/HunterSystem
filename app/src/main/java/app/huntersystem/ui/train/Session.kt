@@ -120,8 +120,8 @@ class SessionViewModel(private val c: AppContainer, val editId: Long?) : ViewMod
     fun removeExercise(sessionId: Long, itemId: Long) = viewModelScope.launch { c.workouts.removeExercise(sessionId, itemId) }
 
     /** Finishing a live workout, or saving an edited one. Calls back with null if the workout ended up empty. */
-    fun finish(sessionId: Long, onDone: (Long?) -> Unit) = viewModelScope.launch {
-        onDone(c.workouts.finish(sessionId))
+    fun finish(sessionId: Long, minutes: Int? = null, onDone: (Long?) -> Unit) = viewModelScope.launch {
+        onDone(c.workouts.finish(sessionId, minutes))
     }
 
     fun discard(sessionId: Long, onDone: () -> Unit) = viewModelScope.launch {
@@ -344,23 +344,35 @@ fun SessionScreen(
         }
         if (confirmFinish) {
             val undone = detail.items.sumOf { i -> i.sets.count { !it.log.done } }
+            val elapsedMin = ((System.currentTimeMillis() - detail.session.startedAt) / 60_000L).toInt().coerceIn(1, 24 * 60)
+            var minutes by remember { mutableStateOf(elapsedMin) }
             AlertDialog(
                 onDismissRequest = { confirmFinish = false },
                 title = { Text(if (totals.doneSets == 0) "Nothing ticked yet" else "Finish workout?") },
                 text = {
-                    Text(
-                        when {
-                            totals.doneSets == 0 -> "Tick the sets you completed first. Finishing now will discard this empty workout."
-                            undone > 0 -> "$undone unticked set(s) will be dropped. Only ticked sets are saved."
-                            else -> "Nice work. Your summary and cool-down are next."
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            when {
+                                totals.doneSets == 0 -> "Tick the sets you completed first. Finishing now will discard this empty workout."
+                                undone > 0 -> "$undone unticked set(s) will be dropped. Only ticked sets are saved."
+                                else -> "Nice work. Your summary and cool-down are next."
+                            }
+                        )
+                        if (totals.doneSets > 0) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("How long did you train?", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                NumberStepper(minutes.toDouble(), 5.0, "min", min = 1.0, max = 1440.0, dialogTitle = "Workout length (min)") {
+                                    minutes = it.toInt().coerceIn(1, 24 * 60)
+                                }
+                            }
                         }
-                    )
+                    }
                 },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmFinish = false
                         finishing = true
-                        vm.finish(sessionId) { id ->
+                        vm.finish(sessionId, minutes.takeIf { totals.doneSets > 0 }) { id ->
                             finishing = false
                             if (id != null) onFinished(id) else onDiscarded()
                         }

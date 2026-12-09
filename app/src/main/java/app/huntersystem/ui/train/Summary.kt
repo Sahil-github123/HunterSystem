@@ -1,5 +1,6 @@
 package app.huntersystem.ui.train
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ import app.huntersystem.domain.Routines
 import app.huntersystem.domain.SetLog
 import app.huntersystem.domain.TrackingMode
 import app.huntersystem.ui.components.Fmt
+import app.huntersystem.ui.components.NumberInputDialog
 import app.huntersystem.ui.components.StatBlock
 import app.huntersystem.ui.components.SystemPanel
 import app.huntersystem.ui.nav.hunterViewModel
@@ -73,6 +75,8 @@ class SummaryViewModel(private val c: AppContainer, private val sessionId: Long)
         c.workouts.logRoutine(sessionId, Routines.COOL_DOWN_ID, seconds)
     }
 
+    fun setDuration(minutes: Int) = viewModelScope.launch { c.workouts.setDurationMinutes(sessionId, minutes) }
+
     fun delete(onDone: () -> Unit) = viewModelScope.launch {
         c.workouts.delete(sessionId)
         onDone()
@@ -88,6 +92,7 @@ fun SummaryScreen(sessionId: Long, justFinished: Boolean, onClose: () -> Unit, o
     val library by vm.library.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var editDuration by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -124,6 +129,17 @@ fun SummaryScreen(sessionId: Long, justFinished: Boolean, onClose: () -> Unit, o
         }
         val totals = d.totals
         val durationSec = (((d.session.endedAt ?: d.session.startedAt) - d.session.startedAt) / 1000).toInt()
+        if (editDuration) {
+            NumberInputDialog(
+                title = "Workout length (minutes)",
+                initial = (durationSec / 60).coerceAtLeast(1).toDouble(),
+                decimals = false,
+                onDismiss = { editDuration = false },
+            ) {
+                editDuration = false
+                vm.setDuration(it.toInt().coerceIn(1, 24 * 60))
+            }
+        }
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp),
@@ -137,7 +153,7 @@ fun SummaryScreen(sessionId: Long, justFinished: Boolean, onClose: () -> Unit, o
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         StatBlock("kcal (est.)", Fmt.kcal(totals.kcal), valueColor = HunterColors.Warning)
-                        StatBlock("duration", Fmt.duration(durationSec))
+                        StatBlock("duration ✎", Fmt.duration(durationSec), Modifier.clickable { editDuration = true })
                         StatBlock("sets", totals.doneSets.toString())
                     }
                     val extra = buildList {
@@ -151,12 +167,6 @@ fun SummaryScreen(sessionId: Long, justFinished: Boolean, onClose: () -> Unit, o
                         Spacer(Modifier.height(10.dp))
                         Text(extra.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Volume = kg × reps for weighted sets. Calories use your weight at the time (${Fmt.num(d.session.bodyWeightKg)} kg).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
             items(d.items, key = { it.itemId }) { item -> SummaryExercise(item, d.session.bodyWeightKg) }
