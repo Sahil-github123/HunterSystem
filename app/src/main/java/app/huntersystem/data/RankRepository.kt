@@ -21,6 +21,7 @@ import app.huntersystem.domain.SystemEvent
 import app.huntersystem.domain.Targets
 import app.huntersystem.domain.TrackerFlags
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -31,7 +32,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.time.Instant
 import java.time.ZoneId
 
 data class BoardRow(
@@ -45,6 +45,10 @@ data class BoardRow(
     val rival: Rival?,
     /** Weeks until you pass them at current paces; 0 if you're ahead; null if you're not gaining. */
     val catchWeeks: Int?,
+    /** XP gained since midnight. */
+    val gainToday: Int,
+    /** Photo you picked for this row, if any. */
+    val photo: File?,
 )
 
 data class RankState(
@@ -55,7 +59,7 @@ data class RankState(
     val badges: List<Badge>,
     val events: List<SystemEvent>,
     val flags: TrackerFlags,
-    val avatarVersion: Int,
+    val photoVersion: Int,
 )
 
 class RankRepository(
@@ -94,9 +98,17 @@ class RankRepository(
         t?.let { Setup(it, meta[KEY_STARTED]?.toLongOrNull() ?: 0L, meta, av) }
     }
 
-    val state: Flow<RankState?> = combine(logs, rivals, setup) { l, r, s -> if (s == null) null else compute(l, r, s) }
+    /** Ticks every minute so rivals' XP moves while you watch. */
+    private val clock: Flow<Long> = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(60_000)
+        }
+    }
 
-    private fun compute(l: Logs, roster: List<Rival>, s: Setup): RankState {
+    val state: Flow<RankState?> = combine(logs, rivals, setup, clock) { l, r, s, now -> if (s == null) null else compute(l, r, s, now) }
+
+    private fun compute(l: Logs, roster: List<Rival>, s: Setup, now: Long): RankState {
         val p = s.targets.profile
         val today = WorkoutRepository.today()
         val flags = TrackerFlags(p.trackProtein, p.trackWater, p.trackSleep)
@@ -113,14 +125,23 @@ class RankRepository(
         val score = Scoring.score(days, today, flags, p.sessionsPerWeekTarget, proteinTarget, waterTarget, l.archived)
         val me = Ranks.of(score.total)
 
-        // Rivals run from the day you started (first opened Hunter Rank, or your first workout if earlier).
-        val firstDay = listOfNotNull(days.minOfOrNull { it.epochDay }, s.startedAt.takeIf { it > 0 }?.let { epochDayOf(it) }).minOrNull() ?: today
-        val elapsed = today - firstDay
+        // Rivals run from when you started (first opened Hunter Rank, or the start of your first logged day if earlier).
+        val zone = ZoneId.systemDefault()
+        val firstLogged = days.minOfOrNull { it.epochDay }?.let { java.time.LocalDate.ofEpochDay(it).atStartOfDay(zone).toInstant().toEpochMilli() }
+        val startMillis = listOfNotNull(firstLogged, s.startedAt.takeIf { it > 0 }).minOrNull() ?: now
+        val midnight = java.time.LocalDate.ofEpochDay(today).atStartOfDay(zone).toInstant().toEpochMilli()
+        val elapsed = (now - startMillis) / DAY_MS
+        val elapsedAtMidnight = (midnight - startMillis) / DAY_MS
         val rivalRows = roster.map { r ->
             val xp = Rivals.xpAt(r, elapsed)
-            BoardRow(r.id, r.name, r.series, r.color, xp, Ranks.of(xp), false, r, Rivals.weeksToCatch(score.total, score.pacePerWeek, xp, r.xpPerWeek))
+            BoardRow(
+                r.id, r.name, r.series, r.color, xp, Ranks.of(xp), false, r,
+                Rivals.weeksToCatch(score.total, score.pacePerWeek, xp, r.xpPerWeek),
+                gainToday = xp - Rivals.xpAt(r, elapsedAtMidnight),
+                photo = photoFile(r.id).takeIf { it.exists() },
+            )
         }
-        val meRow = BoardRow(ME, p.displayName, "You · ${me.tier.title}", "#8B5CF6", score.total, me, true, null, null)
+        val meRow = BoardRow(ME, p.displayName, "You · ${me.tier.title}", "#8B5CF6", score.total, me, true, null, null, score.todayXp, avatarPath())
         val board = (rivalRows + meRow).sortedWith(compareByDescending<BoardRow> { it.xp }.thenByDescending { it.isMe })
 
         val ahead = rivalRows.filter { it.xp >= score.total }.map { it.id }.toSet()
@@ -180,15 +201,21 @@ class RankRepository(
 
     suspend fun deleteRival(rivalId: String) {
         rivalId.removePrefix("custom_").toLongOrNull()?.let { dao.deleteCustomRival(it) }
+        photoFile(rivalId).delete()
         markSeen()
     }
 
-    // ---------------------------------------------------------------- avatar
+    // ---------------------------------------------------------------- photos (your avatar and any rival)
+
+    private val photoDir = File(context.filesDir, "photos")
+
+    /** [id] = [ME] for your avatar, or a rival id. */
+    fun photoFile(id: String): File = if (id == ME) avatarFile else File(photoDir, "$id.jpg")
 
     fun avatarPath(): File? = avatarFile.takeIf { it.exists() }
 
-    /** Copies a gallery image into the app, shrunk to 256 px, so the original can be deleted or moved. */
-    suspend fun setAvatar(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+    /** Copies a gallery image into the app, cropped square and shrunk to 256 px, so the original can be moved or deleted. */
+    suspend fun setPhoto(id: String, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         val largest = maxOf(bounds.outWidth, bounds.outHeight)
@@ -200,25 +227,33 @@ class RankRepository(
         val side = minOf(bmp.width, bmp.height)
         val square = Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
         val scaled = Bitmap.createScaledBitmap(square, AVATAR_PX, AVATAR_PX, true)
-        avatarFile.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        val file = photoFile(id)
+        file.parentFile?.mkdirs()
+        file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         avatarVersion.value++
         true
     }
 
-    fun removeAvatar() {
+    fun removePhoto(id: String) {
+        photoFile(id).delete()
+        avatarVersion.value++
+    }
+
+    /** Used by "Delete all data". */
+    fun removeAllPhotos() {
         avatarFile.delete()
+        photoDir.listFiles()?.forEach { it.delete() }
         avatarVersion.value++
     }
 
     companion object {
         const val ME = "me"
         const val AVATAR_PX = 256
+        private const val DAY_MS = 86_400_000.0
         private const val KEY_STARTED = "rank_started_at"
         private const val KEY_SEEN_RANK = "rank_seen_label"
         private const val KEY_SEEN_XP = "rank_seen_xp"
         private const val KEY_SEEN_AHEAD = "rank_seen_ahead"
-
-        private fun epochDayOf(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
 
         private fun bestStreak(days: Set<Long>): Int {
             var best = 0

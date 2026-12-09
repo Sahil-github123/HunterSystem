@@ -1,13 +1,11 @@
 package app.huntersystem.ui.rank
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -52,8 +51,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,13 +59,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.huntersystem.AppContainer
 import app.huntersystem.data.BoardRow
+import app.huntersystem.data.RankRepository
 import app.huntersystem.data.RankState
 import app.huntersystem.domain.Badge
 import app.huntersystem.domain.RankInfo
 import app.huntersystem.domain.ScoreRules
 import app.huntersystem.domain.SystemEvent
 import app.huntersystem.ui.components.InfoDialog
-import app.huntersystem.ui.components.InitialBadge
 import app.huntersystem.ui.components.NumberStepper
 import app.huntersystem.ui.components.SectionHeader
 import app.huntersystem.ui.components.SystemPanel
@@ -91,9 +88,8 @@ class RankViewModel(private val c: AppContainer) : ViewModel() {
         c.ranks.addRival(name, start, pace, RIVAL_COLORS[Math.floorMod(name.hashCode(), RIVAL_COLORS.size)])
     }
     fun deleteRival(id: String) = viewModelScope.launch { c.ranks.deleteRival(id) }
-    fun setAvatar(uri: android.net.Uri) = viewModelScope.launch { c.ranks.setAvatar(uri) }
-    fun removeAvatar() = c.ranks.removeAvatar()
-    fun avatar(): ImageBitmap? = c.ranks.avatarPath()?.let { f -> BitmapFactory.decodeFile(f.path)?.asImageBitmap() }
+    fun setPhoto(id: String, uri: android.net.Uri) = viewModelScope.launch { c.ranks.setPhoto(id, uri) }
+    fun removePhoto(id: String) = c.ranks.removePhoto(id)
 
     companion object {
         val RIVAL_COLORS = listOf("#F43F5E", "#06B6D4", "#84CC16", "#F59E0B", "#8B5CF6", "#EC4899", "#14B8A6")
@@ -111,9 +107,17 @@ fun RankScreen() {
     var info by remember { mutableStateOf(false) }
     var openRow by remember { mutableStateOf<BoardRow?>(null) }
     var adding by remember { mutableStateOf(false) }
-    var avatarMenu by remember { mutableStateOf(false) }
-    val avatar = remember(st?.avatarVersion) { vm.avatar() }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) vm.setAvatar(uri) }
+    // Whose photo the gallery picker is for: your own ("me") or a rival's id.
+    var photoFor by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val id = photoFor
+        if (uri != null && id != null) vm.setPhoto(id, uri)
+        photoFor = null
+    }
+    val pickPhoto = { id: String ->
+        photoFor = id
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
@@ -128,7 +132,8 @@ fun RankScreen() {
         }
         val s = st ?: return@LazyColumn
         item {
-            StatusPanel(s, avatar) { avatarMenu = true }
+            val me = s.board.first { it.isMe }
+            StatusPanel(s, rememberPhoto(me.photo, s.photoVersion), onSetPhoto = { pickPhoto(RankRepository.ME) }, onRemovePhoto = if (me.photo != null) ({ vm.removePhoto(RankRepository.ME) }) else null)
         }
         if (s.events.isNotEmpty()) {
             item { SystemMessages(s.events, vm::markSeen) }
@@ -136,7 +141,7 @@ fun RankScreen() {
         item { SectionHeader("Leaderboard") }
         items(s.board, key = { it.id }) { row ->
             val pos = s.board.indexOf(row) + 1
-            BoardItem(pos, row, if (row.isMe) avatar else null) { openRow = row }
+            BoardItem(pos, row, rememberPhoto(row.photo, s.photoVersion)) { openRow = row }
         }
         item {
             OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("+ Add a custom rival") }
@@ -163,7 +168,12 @@ fun RankScreen() {
         InfoDialog("How scoring works", ScoreRules.methodText(s.profile.sessionsPerWeekTarget, s.flags)) { info = false }
     }
     openRow?.let { row ->
-        RivalDialog(row, s?.score?.pacePerWeek ?: 0, onDelete = { vm.deleteRival(row.id); openRow = null }) { openRow = null }
+        RivalDialog(
+            row, s?.score?.pacePerWeek ?: 0,
+            onSetPhoto = { openRow = null; pickPhoto(row.id) },
+            onRemovePhoto = { vm.removePhoto(row.id); openRow = null },
+            onDelete = { vm.deleteRival(row.id); openRow = null },
+        ) { openRow = null }
     }
     if (adding) {
         AddRivalDialog(onDismiss = { adding = false }) { name, start, pace ->
@@ -171,52 +181,32 @@ fun RankScreen() {
             adding = false
         }
     }
-    if (avatarMenu) {
-        AlertDialog(
-            onDismissRequest = { avatarMenu = false },
-            title = { Text("Your avatar") },
-            text = { Text("Pick a photo from your gallery. A small square copy is kept inside the app.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    avatarMenu = false
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }) { Text("Choose photo") }
-            },
-            dismissButton = {
-                if (avatar != null) TextButton(onClick = { vm.removeAvatar(); avatarMenu = false }) { Text("Remove") }
-                else TextButton(onClick = { avatarMenu = false }) { Text("Cancel") }
-            },
-        )
-    }
 }
 
 @Composable
-private fun Avatar(image: ImageBitmap?, name: String, color: Color, size: Int, onClick: (() -> Unit)? = null) {
-    val m = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-    if (image != null) {
-        Image(
-            image, contentDescription = "Avatar",
-            contentScale = ContentScale.Crop,
-            modifier = m.size(size.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, color, RoundedCornerShape(12.dp)),
-        )
-    } else {
-        Box(m) { InitialBadge(name, color, size) }
-    }
-}
-
-@Composable
-private fun StatusPanel(s: RankState, avatar: ImageBitmap?, onAvatar: () -> Unit) {
+private fun StatusPanel(s: RankState, avatar: ImageBitmap?, onSetPhoto: () -> Unit, onRemovePhoto: (() -> Unit)?) {
     val me = s.me
     val color = rankColor(me)
     SystemPanel(title = "[SYSTEM] Hunter status", accent = color) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(avatar, s.profile.displayName, color, 64, onAvatar)
-            Spacer(Modifier.width(14.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.clickable(onClick = onSetPhoto)) {
+                    PersonBadge(s.profile.displayName, color, 72, avatar)
+                    Icon(
+                        Icons.Filled.Edit, contentDescription = "Set photo",
+                        tint = Color.White,
+                        modifier = Modifier.align(Alignment.BottomEnd).size(22.dp).clip(RoundedCornerShape(11.dp)).background(color).padding(4.dp),
+                    )
+                }
+                TextButton(onClick = onRemovePhoto ?: onSetPhoto) { Text(if (onRemovePhoto != null) "Remove photo" else "Set photo", style = MaterialTheme.typography.labelMedium) }
+            }
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(me.label, style = MaterialTheme.typography.displaySmall, color = color, fontWeight = FontWeight.Black)
+                Text(me.label, style = MaterialTheme.typography.headlineMedium, color = color, fontWeight = FontWeight.Black)
                 Text(me.tier.title, style = MaterialTheme.typography.titleMedium)
                 Text("${"%,d".format(me.xp)} XP", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            RankEmblem(me, 64)
         }
         Spacer(Modifier.height(12.dp))
         LinearProgressIndicator(progress = { me.progress }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)), color = color)
@@ -228,6 +218,7 @@ private fun StatusPanel(s: RankState, avatar: ImageBitmap?, onAvatar: () -> Unit
         )
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Stat("today", "+${s.score.todayXp}")
             Stat("this week", "${s.score.thisWeekXp} XP")
             Stat("pace", "${s.score.pacePerWeek}/wk")
             Stat("week streak", "${s.score.weekStreak}")
@@ -249,16 +240,22 @@ private fun BoardItem(pos: Int, row: BoardRow, avatar: ImageBitmap?, onClick: ()
     Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = bg), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("#$pos", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(36.dp))
-            Avatar(avatar, row.name, hexColor(row.color), 40)
+            PersonBadge(row.name, hexColor(row.color), 42, avatar)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(row.name, style = MaterialTheme.typography.titleSmall, fontWeight = if (row.isMe) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(row.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(row.rank.label, style = MaterialTheme.typography.titleSmall, color = rankColor(row.rank), fontWeight = FontWeight.Bold)
-                Text("%,d".format(row.xp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("%,d XP".format(row.xp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "${row.rank.label}" + if (row.gainToday > 0) " · +${row.gainToday} today" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = rankColor(row.rank),
+                )
             }
+            Spacer(Modifier.width(8.dp))
+            RankEmblem(row.rank, 30)
         }
     }
 }
@@ -273,7 +270,11 @@ private fun BadgeCard(b: Badge, modifier: Modifier) {
             .border(1.dp, c.copy(alpha = if (b.earned) 0.7f else 0.2f), RoundedCornerShape(12.dp))
             .padding(10.dp),
     ) {
-        Text((if (b.earned) "◆ " else "◇ ") + b.name, style = MaterialTheme.typography.titleSmall, color = if (b.earned) c else MaterialTheme.colorScheme.onSurface)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Medal(b.earned, HunterColors.Warning)
+            Spacer(Modifier.width(8.dp))
+            Text(b.name, style = MaterialTheme.typography.titleSmall, color = if (b.earned) c else MaterialTheme.colorScheme.onSurface)
+        }
         Text(b.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!b.earned) Text(b.progress, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -305,7 +306,7 @@ fun SystemMessages(events: List<SystemEvent>, onDismiss: () -> Unit) {
 @Composable
 private fun EventLine(headline: String, line: String, name: String, color: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        InitialBadge(name, hexColor(color), 36)
+        PersonBadge(name, hexColor(color), 36, null)
         Spacer(Modifier.width(10.dp))
         Column {
             Text(headline, style = MaterialTheme.typography.titleSmall)
@@ -315,7 +316,7 @@ private fun EventLine(headline: String, line: String, name: String, color: Strin
 }
 
 @Composable
-private fun RivalDialog(row: BoardRow, myPace: Int, onDelete: () -> Unit, onDismiss: () -> Unit) {
+private fun RivalDialog(row: BoardRow, myPace: Int, onSetPhoto: () -> Unit, onRemovePhoto: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
     val r = row.rival
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -338,6 +339,10 @@ private fun RivalDialog(row: BoardRow, myPace: Int, onDelete: () -> Unit, onDism
                         style = MaterialTheme.typography.bodyMedium,
                         color = HunterColors.Warning,
                     )
+                }
+                Row {
+                    TextButton(onClick = onSetPhoto) { Text(if (row.photo != null) "Change photo" else "Set photo") }
+                    if (row.photo != null) TextButton(onClick = onRemovePhoto) { Text("Remove photo") }
                 }
             }
         },

@@ -90,6 +90,7 @@ data class ScoreBreakdown(
     val weekXp: Int,
     val archivedXp: Int,
     val thisWeekXp: Int,
+    val todayXp: Int,
     /** XP per week over the last [ScoreRules.PACE_DAYS] days. */
     val pacePerWeek: Int,
     /** Consecutive weeks (ending with the last full week or this one) with the target met. */
@@ -155,6 +156,7 @@ object Scoring {
             weekXp = weekXp,
             archivedXp = archivedXp,
             thisWeekXp = thisWeekXp,
+            todayXp = dayXp[today]?.let { it.first + it.second } ?: 0,
             pacePerWeek = pace,
             weekStreak = streak,
             bestWeekStreak = best,
@@ -241,7 +243,10 @@ object Rivals {
      * A rival's XP [days] after you started: head start + pace, plus a small wobble so the board isn't a
      * straight line. The wobble's slope is always smaller than the pace, so a rival's XP never goes down.
      */
-    fun xpAt(r: Rival, days: Long): Int {
+    fun xpAt(r: Rival, days: Long): Int = xpAt(r, days.toDouble())
+
+    /** Same, for a fractional number of days, so the board can move minute by minute. */
+    fun xpAt(r: Rival, days: Double): Int {
         if (days <= 0) return r.startXp
         val seed = Math.floorMod(r.id.hashCode(), 100) / 10.0
         val wobble = r.xpPerWeek * 0.1 * (sin(days / 3.0 + seed) - sin(seed))
