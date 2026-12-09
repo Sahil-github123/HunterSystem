@@ -70,7 +70,6 @@ data class TodayUi(
     val sessionsThisWeek: Int = 0,
     val streak: Int = 0,
     val hasActive: Boolean = false,
-    val recent: List<SessionEntity> = emptyList(),
 )
 
 class TodayViewModel(private val c: AppContainer) : ViewModel() {
@@ -83,8 +82,7 @@ class TodayViewModel(private val c: AppContainer) : ViewModel() {
         c.workouts.finishedSince(weekStartMillis),
         c.workouts.workoutDays,
         c.workouts.activeSession,
-        c.workouts.recent(10),
-    ) { profile, week, days, active, recent ->
+    ) { profile, week, days, active ->
         val today = WorkoutRepository.today()
         val todays = week.filter { it.epochDay == today }
         TodayUi(
@@ -94,7 +92,6 @@ class TodayViewModel(private val c: AppContainer) : ViewModel() {
             sessionsThisWeek = week.size,
             streak = WorkoutStats.dayStreak(days, today),
             hasActive = active != null,
-            recent = recent,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUi())
 
@@ -138,7 +135,6 @@ class TodayViewModel(private val c: AppContainer) : ViewModel() {
 @Composable
 fun TodayScreen(
     onStartWorkout: () -> Unit,
-    onOpenSession: (Long) -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenFoods: (Long) -> Unit,
     onOpenRank: () -> Unit,
@@ -205,11 +201,6 @@ fun TodayScreen(
             }
         }
         item { TrackerCards(day = WorkoutRepository.today(), onOpenFoods = onOpenFoods) }
-        item { SectionHeader("Recent workouts") }
-        if (ui.recent.isEmpty()) {
-            item { EmptyNote("No workouts yet. Your first quest is waiting.") }
-        }
-        items(ui.recent, key = { it.id }) { s -> SessionCard(s) { onOpenSession(s.id) } }
     }
 }
 

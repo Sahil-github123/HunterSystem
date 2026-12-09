@@ -217,3 +217,35 @@ fun DataPanel(onReset: (hasProfile: Boolean) -> Unit) {
         )
     }
 }
+
+/** "Restore from a backup" for the first screen of onboarding: pick a file, confirm, done. */
+@Composable
+fun RestoreFromBackup(onRestored: () -> Unit) {
+    val vm = hunterViewModel(key = "restore") { DataViewModel(it) }
+    val context = LocalContext.current
+    val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.read(context, uri)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedButton(
+            onClick = { openLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+            enabled = !vm.busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Restore from a backup file") }
+        Text(
+            "Have a backup from Profile → Data? Restore it here instead of setting up again.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        vm.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = HunterColors.Water) }
+    }
+    vm.pendingImport?.let { backup ->
+        AlertDialog(
+            onDismissRequest = { vm.pendingImport = null },
+            title = { Text("Restore this backup?") },
+            text = { Text(backup.describe()) },
+            confirmButton = { TextButton(onClick = { vm.confirmImport(onRestored) }) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = { vm.pendingImport = null }) { Text("Cancel") } },
+        )
+    }
+}

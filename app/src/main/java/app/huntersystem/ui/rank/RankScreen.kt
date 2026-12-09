@@ -63,6 +63,7 @@ import app.huntersystem.data.RankRepository
 import app.huntersystem.data.RankState
 import app.huntersystem.domain.Badge
 import app.huntersystem.domain.RankInfo
+import app.huntersystem.domain.RecapPeriod
 import app.huntersystem.domain.ScoreRules
 import app.huntersystem.domain.SystemEvent
 import app.huntersystem.ui.components.InfoDialog
@@ -84,6 +85,14 @@ class RankViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun markSeen() = viewModelScope.launch { c.ranks.markSeen() }
+
+    /** Your Hunter class from the last 6 months (same rule as the Recap). */
+    var hunterClass by mutableStateOf<String?>(null)
+        private set
+
+    fun loadClass() = viewModelScope.launch {
+        hunterClass = c.recaps.build(RecapPeriod.LAST_6_MONTHS)?.hunterClass
+    }
     fun addRival(name: String, start: Int, pace: Int) = viewModelScope.launch {
         c.ranks.addRival(name, start, pace, RIVAL_COLORS[Math.floorMod(name.hashCode(), RIVAL_COLORS.size)])
     }
@@ -104,6 +113,8 @@ fun rankColor(r: RankInfo): Color = Color(r.tier.color)
 fun RankScreen(onOpenRecap: () -> Unit) {
     val vm = hunterViewModel { RankViewModel(it) }
     val st by vm.state.collectAsStateWithLifecycle()
+    // Recompute the class when your XP changes (i.e. after you log something).
+    LaunchedEffect(st?.score?.total) { vm.loadClass() }
     var info by remember { mutableStateOf(false) }
     var openRow by remember { mutableStateOf<BoardRow?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -133,7 +144,7 @@ fun RankScreen(onOpenRecap: () -> Unit) {
         val s = st ?: return@LazyColumn
         item {
             val me = s.board.first { it.isMe }
-            StatusPanel(s, rememberPhoto(me.photo, s.photoVersion), onSetPhoto = { pickPhoto(RankRepository.ME) }, onRemovePhoto = if (me.photo != null) ({ vm.removePhoto(RankRepository.ME) }) else null)
+            StatusPanel(s, vm.hunterClass, rememberPhoto(me.photo, s.photoVersion), onSetPhoto = { pickPhoto(RankRepository.ME) }, onRemovePhoto = if (me.photo != null) ({ vm.removePhoto(RankRepository.ME) }) else null)
         }
         if (s.events.isNotEmpty()) {
             item { SystemMessages(s.events, vm::markSeen) }
@@ -187,7 +198,7 @@ fun RankScreen(onOpenRecap: () -> Unit) {
 }
 
 @Composable
-private fun StatusPanel(s: RankState, avatar: ImageBitmap?, onSetPhoto: () -> Unit, onRemovePhoto: (() -> Unit)?) {
+private fun StatusPanel(s: RankState, hunterClass: String?, avatar: ImageBitmap?, onSetPhoto: () -> Unit, onRemovePhoto: (() -> Unit)?) {
     val me = s.me
     val color = rankColor(me)
     SystemPanel(title = "[SYSTEM] Hunter status", accent = color) {
@@ -207,6 +218,7 @@ private fun StatusPanel(s: RankState, avatar: ImageBitmap?, onSetPhoto: () -> Un
             Column(Modifier.weight(1f)) {
                 Text(me.label, style = MaterialTheme.typography.headlineMedium, color = color, fontWeight = FontWeight.Black)
                 Text(me.tier.title, style = MaterialTheme.typography.titleMedium)
+                hunterClass?.let { Text("Class: $it", style = MaterialTheme.typography.bodyMedium, color = HunterColors.Warning) }
                 Text("${"%,d".format(me.xp)} XP", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             RankEmblem(me, 64)

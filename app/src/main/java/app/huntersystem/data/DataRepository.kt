@@ -48,6 +48,8 @@ data class BackupFile(
     val sleep: List<SleepLogEntity> = emptyList(),
     val weeklySummaries: List<WeeklySummaryEntity> = emptyList(),
     val customRivals: List<CustomRivalEntity> = emptyList(),
+    /** Rank clock start and last-seen state, so rivals don't restart after a restore. */
+    val meta: List<MetaEntity> = emptyList(),
 ) {
     val workoutCount: Int get() = sessions.count { it.status == SessionEntity.DONE }
 

@@ -37,6 +37,7 @@ import app.huntersystem.AppContainer
 import app.huntersystem.domain.Exercise
 import app.huntersystem.ui.components.SystemPanel
 import app.huntersystem.ui.nav.hunterViewModel
+import app.huntersystem.ui.profile.RestoreFromBackup
 import app.huntersystem.ui.profile.BaselineEditor
 import app.huntersystem.ui.profile.BodyFields
 import app.huntersystem.ui.profile.FrequencyPicker
@@ -124,7 +125,12 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                 val d = vm.draft
                 val set: (ProfileDraft) -> Unit = { vm.draft = it }
                 when (s) {
-                    Step.WELCOME -> Welcome()
+                    Step.WELCOME -> {
+                        Welcome()
+                        Spacer(Modifier.height(16.dp))
+                        // New phone or moving from the test build: bring everything back from a backup file.
+                        RestoreFromBackup(onRestored = onFinished)
+                    }
                     Step.BODY -> BodyFields(d, vm.showErrors, set)
                     Step.GOAL -> GoalPicker(d, set)
                     Step.FREQUENCY -> FrequencyPicker(d, set)

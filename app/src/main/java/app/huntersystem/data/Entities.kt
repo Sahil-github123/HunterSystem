@@ -239,6 +239,7 @@ data class CustomRivalEntity(
 )
 
 /** Small key-value settings, e.g. the rank and rivals you last saw (for "system messages"). */
+@Serializable
 @Entity(tableName = "meta")
 data class MetaEntity(
     @PrimaryKey val key: String,

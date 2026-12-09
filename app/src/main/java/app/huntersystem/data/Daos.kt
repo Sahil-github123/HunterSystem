@@ -268,6 +268,7 @@ abstract class MaintenanceDao {
     @Query("SELECT * FROM sleep_log") abstract suspend fun allSleep(): List<SleepLogEntity>
     @Query("SELECT * FROM weekly_summary ORDER BY weekStart") abstract suspend fun allSummaries(): List<WeeklySummaryEntity>
     @Query("SELECT * FROM custom_rival") abstract suspend fun allCustomRivals(): List<CustomRivalEntity>
+    @Query("SELECT * FROM meta") abstract suspend fun allMeta(): List<MetaEntity>
 
     @Transaction
     open suspend fun snapshot(exportedAt: Long, dbVersion: Int): BackupFile = BackupFile(
@@ -286,6 +287,7 @@ abstract class MaintenanceDao {
         sleep = allSleep(),
         weeklySummaries = allSummaries(),
         customRivals = allCustomRivals(),
+        meta = allMeta(),
     )
 
     // ---------------------------------------------------------------- insert (import)
@@ -302,6 +304,7 @@ abstract class MaintenanceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertSleep(e: List<SleepLogEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun upsertSummaries(e: List<WeeklySummaryEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertCustomRivals(e: List<CustomRivalEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertMeta(e: List<MetaEntity>)
 
     // ---------------------------------------------------------------- delete everything
     @Query("DELETE FROM exercise_set") abstract suspend fun clearSets()
@@ -355,6 +358,7 @@ abstract class MaintenanceDao {
         insertSleep(b.sleep)
         upsertSummaries(b.weeklySummaries)
         insertCustomRivals(b.customRivals)
+        insertMeta(b.meta)
     }
 
     // ---------------------------------------------------------------- 12-month roll-up

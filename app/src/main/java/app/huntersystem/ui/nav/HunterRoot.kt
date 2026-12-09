@@ -2,6 +2,7 @@ package app.huntersystem.ui.nav
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -17,7 +18,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.ViewModel
@@ -101,7 +105,11 @@ fun HunterRoot() {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
-    val showBar = tabs.any { it.route == current }
+    // The tab bar stays on every screen except onboarding and the workout editor (which has its own action bar).
+    val showBar = current != null && current !in setOf(Routes.ONBOARDING, Routes.SESSION, Routes.EDIT)
+    // On inner screens (calendar, a day, a summary...), keep highlighting the tab you came from.
+    var lastTab by rememberSaveable { mutableStateOf(Routes.TODAY) }
+    if (tabs.any { it.route == current } && current != lastTab) lastTab = current!!
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -111,7 +119,7 @@ fun HunterRoot() {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     tabs.forEach { tab ->
                         NavigationBarItem(
-                            selected = current == tab.route,
+                            selected = lastTab == tab.route,
                             onClick = { nav.switchTab(tab.route) },
                             icon = { Icon(tab.icon, contentDescription = tab.label) },
                             label = { Text(tab.label) },
@@ -124,7 +132,8 @@ fun HunterRoot() {
         NavHost(
             navController = nav,
             startDestination = start,
-            modifier = Modifier.padding(padding),
+            // Inner screens shouldn't add the system navigation-bar space again under the tab bar.
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         ) {
             composable(Routes.ONBOARDING) {
                 OnboardingScreen(onFinished = {
@@ -134,7 +143,6 @@ fun HunterRoot() {
             composable(Routes.TODAY) {
                 TodayScreen(
                     onStartWorkout = { nav.navigate(Routes.SESSION) { launchSingleTop = true } },
-                    onOpenSession = { nav.navigate(Routes.summary(it, false)) },
                     onOpenCalendar = { nav.navigate(Routes.CALENDAR) { launchSingleTop = true } },
                     onOpenFoods = { nav.navigate(Routes.food(it)) },
                     onOpenRank = { nav.switchTab(Routes.RANK) },

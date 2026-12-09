@@ -1,6 +1,6 @@
 # Hunter System: project state
 
-_Last updated: end of Phase 5 (v0.7.0), 9 Dec 2026_
+_Last updated: end of Phase 6 (v1.0.0), 10 Dec 2026_
 
 Repo: github.com/Sahil-github123/HunterSystem (branch `main`).
 
@@ -80,9 +80,11 @@ HunterSystem/
 - **Phase 3:** Today's quest card with the week strip (✓ done, ● planned, ★ sport, – rest), today's exercises with sets/reps/kg and the reason for each, time and kcal estimate, one-tap start that pre-fills the workout, rest-day reason with "Train anyway", Gym/Home switch, "How your plan works" info.
 - **Phase 4:** Rank tab (status panel with rank, title, XP bar, weekly XP, pace, week streak; leaderboard with catch-up estimates; custom rivals; 14 badges; gallery avatar; "How scoring works"); system messages for rank-ups and overtakes.
 - **Phase 5:** About & Methods page (calories, protein, water, sleep, plan, Hunter Rank, disclaimers, privacy, version and licences); Recap with three periods; live rival XP; photos for you and rivals; drawn emblems, badges and medals.
+- **Phase 6 / v1.0.0:** release signing; "Restore from a backup file" on the first onboarding screen; debug build named "Hunter (debug)"; backups include rank settings; Hunter class shown on Rank; tab bar on every screen except onboarding and the workout editor; recent workouts removed from Today (they're in Train).
 
 ## Roadmap
-- **Phase 6 (next):** signed release APK, shrinking, updates without data loss
+- **Phase 6 (done):** signed release build (keystore.properties, R8 shrinking), install/update/share guide in `docs/RELEASE.md`.
+- **Ideas for later:** light theme, more foods/exercises, home-screen widget, reminders (would need notification permission).
 
 ## How it's verified
 Google's Maven repo isn't reachable from the build sandbox, so every delivery is checked by (1) compiling all app sources against desktop Compose plus small Android stubs, (2) running the domain unit tests on the JVM, and (3) running the Room SQL (queries and migrations) in SQLite. The first real Android build happens on Sahil's machine with `./gradlew installDebug`.
