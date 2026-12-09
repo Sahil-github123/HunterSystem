@@ -244,6 +244,7 @@ abstract class MaintenanceDao {
     @Query("SELECT * FROM water_log") abstract suspend fun allWater(): List<WaterLogEntity>
     @Query("SELECT * FROM sleep_log") abstract suspend fun allSleep(): List<SleepLogEntity>
     @Query("SELECT * FROM weekly_summary ORDER BY weekStart") abstract suspend fun allSummaries(): List<WeeklySummaryEntity>
+    @Query("SELECT * FROM custom_rival") abstract suspend fun allCustomRivals(): List<CustomRivalEntity>
 
     @Transaction
     open suspend fun snapshot(exportedAt: Long, dbVersion: Int): BackupFile = BackupFile(
@@ -261,6 +262,7 @@ abstract class MaintenanceDao {
         water = allWater(),
         sleep = allSleep(),
         weeklySummaries = allSummaries(),
+        customRivals = allCustomRivals(),
     )
 
     // ---------------------------------------------------------------- insert (import)
@@ -276,6 +278,7 @@ abstract class MaintenanceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertWater(e: List<WaterLogEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertSleep(e: List<SleepLogEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun upsertSummaries(e: List<WeeklySummaryEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertCustomRivals(e: List<CustomRivalEntity>)
 
     // ---------------------------------------------------------------- delete everything
     @Query("DELETE FROM exercise_set") abstract suspend fun clearSets()
@@ -290,6 +293,8 @@ abstract class MaintenanceDao {
     @Query("DELETE FROM water_log") abstract suspend fun clearWater()
     @Query("DELETE FROM sleep_log") abstract suspend fun clearSleep()
     @Query("DELETE FROM weekly_summary") abstract suspend fun clearSummaries()
+    @Query("DELETE FROM custom_rival") abstract suspend fun clearCustomRivals()
+    @Query("DELETE FROM meta") abstract suspend fun clearMeta()
 
     @Transaction
     open suspend fun deleteEverything() {
@@ -306,6 +311,8 @@ abstract class MaintenanceDao {
         clearWater()
         clearSleep()
         clearSummaries()
+        clearCustomRivals()
+        clearMeta()
     }
 
     /** All-or-nothing: if any row fails (e.g. a broken file), the transaction rolls back and nothing changes. */
@@ -324,6 +331,7 @@ abstract class MaintenanceDao {
         insertWater(b.water)
         insertSleep(b.sleep)
         upsertSummaries(b.weeklySummaries)
+        insertCustomRivals(b.customRivals)
     }
 
     // ---------------------------------------------------------------- 12-month roll-up
@@ -375,4 +383,31 @@ abstract class MaintenanceDao {
 
     @Query("SELECT * FROM weekly_summary ORDER BY weekStart")
     abstract fun observeSummaries(): Flow<List<WeeklySummaryEntity>>
+}
+
+@Dao
+interface RankDao {
+    @Query("SELECT epochDay, COUNT(*) AS workouts, SUM(kcal) AS kcal FROM workout_session WHERE status = 'DONE' GROUP BY epochDay")
+    fun observeWorkoutsByDay(): Flow<List<DayWorkouts>>
+
+    @Query("SELECT * FROM sleep_log ORDER BY loggedAt")
+    fun observeAllSleep(): Flow<List<SleepLogEntity>>
+
+    @Query("SELECT COALESCE(SUM(xp), 0) FROM weekly_summary")
+    fun observeArchivedXp(): Flow<Int>
+
+    @Query("SELECT * FROM custom_rival ORDER BY createdAt")
+    fun observeCustomRivals(): Flow<List<CustomRivalEntity>>
+
+    @Insert
+    suspend fun insertCustomRival(r: CustomRivalEntity): Long
+
+    @Query("DELETE FROM custom_rival WHERE id = :id")
+    suspend fun deleteCustomRival(id: Long)
+
+    @Query("SELECT * FROM meta")
+    fun observeMeta(): Flow<List<MetaEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putMeta(items: List<MetaEntity>)
 }

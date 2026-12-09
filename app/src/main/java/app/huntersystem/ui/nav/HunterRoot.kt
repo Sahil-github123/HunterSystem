@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -34,6 +35,7 @@ import app.huntersystem.ui.calendar.CalendarScreen
 import app.huntersystem.ui.calendar.DayScreen
 import app.huntersystem.ui.onboarding.OnboardingScreen
 import app.huntersystem.ui.profile.ProfileScreen
+import app.huntersystem.ui.rank.RankScreen
 import app.huntersystem.ui.today.TodayScreen
 import app.huntersystem.ui.trackers.FoodScreen
 import app.huntersystem.ui.train.ExercisePickerScreen
@@ -50,6 +52,7 @@ object Routes {
     const val TODAY = "today"
     const val TRAIN = "train"
     const val PROFILE = "profile"
+    const val RANK = "rank"
     const val SESSION = "session"
     const val EDIT = "edit/{id}"
     const val PICKER = "picker/{add}/{sid}"
@@ -71,6 +74,7 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 private val tabs = listOf(
     Tab(Routes.TODAY, "Today", Icons.Filled.Home),
     Tab(Routes.TRAIN, "Train", Icons.Filled.PlayArrow),
+    Tab(Routes.RANK, "Rank", Icons.Filled.Star),
     Tab(Routes.PROFILE, "Profile", Icons.Filled.Person),
 )
 
@@ -129,6 +133,7 @@ fun HunterRoot() {
                     onOpenSession = { nav.navigate(Routes.summary(it, false)) },
                     onOpenCalendar = { nav.navigate(Routes.CALENDAR) { launchSingleTop = true } },
                     onOpenFoods = { nav.navigate(Routes.food(it)) },
+                    onOpenRank = { nav.switchTab(Routes.RANK) },
                 )
             }
             composable(Routes.TRAIN) {
@@ -138,6 +143,7 @@ fun HunterRoot() {
                     onOpenSession = { nav.navigate(Routes.summary(it, false)) },
                 )
             }
+            composable(Routes.RANK) { RankScreen() }
             composable(Routes.PROFILE) {
                 ProfileScreen(onDataReset = { hasProfile ->
                     // Start over from a clean back stack so no screen keeps showing replaced data.

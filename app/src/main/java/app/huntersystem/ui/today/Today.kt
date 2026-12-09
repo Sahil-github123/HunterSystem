@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +39,9 @@ import app.huntersystem.data.SessionEntity
 import app.huntersystem.data.TodayPlan
 import app.huntersystem.data.WorkoutRepository
 import app.huntersystem.domain.Profile
+import app.huntersystem.domain.SystemEvent
 import app.huntersystem.domain.Venue
+import app.huntersystem.ui.rank.SystemMessages
 import app.huntersystem.domain.WorkoutStats
 import app.huntersystem.ui.components.AnimatedNumber
 import app.huntersystem.ui.components.EmptyNote
@@ -52,6 +55,7 @@ import app.huntersystem.ui.trackers.TrackerCards
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -99,6 +103,15 @@ class TodayViewModel(private val c: AppContainer) : ViewModel() {
     val plan: StateFlow<TodayPlan?> = plans.today
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val events: StateFlow<List<SystemEvent>> = c.ranks.state.map { it?.events.orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    init {
+        viewModelScope.launch { c.ranks.initIfNeeded() }
+    }
+
+    fun markSeen() = viewModelScope.launch { c.ranks.markSeen() }
+
     var starting by mutableStateOf(false)
         private set
 
@@ -123,10 +136,17 @@ class TodayViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun TodayScreen(onStartWorkout: () -> Unit, onOpenSession: (Long) -> Unit, onOpenCalendar: () -> Unit, onOpenFoods: (Long) -> Unit) {
+fun TodayScreen(
+    onStartWorkout: () -> Unit,
+    onOpenSession: (Long) -> Unit,
+    onOpenCalendar: () -> Unit,
+    onOpenFoods: (Long) -> Unit,
+    onOpenRank: () -> Unit,
+) {
     val vm = hunterViewModel { TodayViewModel(it) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val plan by vm.plan.collectAsStateWithLifecycle()
+    val events by vm.events.collectAsStateWithLifecycle()
     val target = ui.profile?.sessionsPerWeekTarget ?: 4
 
     LazyColumn(
@@ -155,6 +175,12 @@ fun TodayScreen(onStartWorkout: () -> Unit, onOpenSession: (Long) -> Unit, onOpe
                     StatBlock("this week", "${ui.sessionsThisWeek} / $target")
                     StatBlock("day streak", ui.streak.toString(), valueColor = HunterColors.MonarchViolet)
                 }
+            }
+        }
+        if (events.isNotEmpty()) {
+            item {
+                SystemMessages(events) { vm.markSeen() }
+                TextButton(onClick = onOpenRank) { Text("Open Hunter Rank") }
             }
         }
         item {

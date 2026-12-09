@@ -1,13 +1,13 @@
 # Hunter System: project state
 
-_Last updated: end of Phase 3 (v0.5.0), 9 Dec 2026_
+_Last updated: end of Phase 4 (v0.6.0), 9 Dec 2026_
 
 Repo: github.com/Sahil-github123/HunterSystem (branch `main`).
 
 ## Decisions so far
 - **Stack:** Kotlin + Jetpack Compose (Material 3), single `app` module. minSdk 26 (Android 8.0), target/compile SDK 35.
 - **iOS path kept open:** all maths and rules live in `domain/` as plain Kotlin (no Android imports, kotlinx.serialization for JSON). Room also supports Kotlin Multiplatform, so a later move to Compose Multiplatform can reuse the logic.
-- **Storage:** Room (SQLite), one file `hunter.db`, schema version 2. Full detail for 12 months; older weeks are rolled up into `weekly_summary` rows on app start, and the detail rows are deleted.
+- **Storage:** Room (SQLite), one file `hunter.db`, schema version 3. Full detail for 12 months; older weeks are rolled up into `weekly_summary` rows on app start, and the detail rows are deleted.
 - **Backup:** no Google Sign-In. Android's built-in backup is on (`allowBackup=true`). Profile → Data: **Share backup** (share sheet), **Save to file** (system "Save as"), **Import backup** (checks the file, shows what's in it, asks before replacing everything), **Delete all data**.
 - **Privacy:** the app has **no INTERNET permission**.
 - **Training setup:** Gym / Home / Both picked at onboarding (default Both), editable in Profile.
@@ -24,6 +24,12 @@ Repo: github.com/Sahil-github123/HunterSystem (branch `main`).
   - Schedule: daily = every day; alternate = not two days in a row; X/week = rest after a training day unless the remaining sessions no longer fit. Split: ≤3/week full body, 4 upper/lower, 5+ push/pull/legs; the next day type is whichever key muscles rested longest in the log.
   - Exercise picks: fixed slots per day type with Gym and Home candidates; anything you did in the last 60 days wins. "Both" users get a Gym/Home switch (default: where the last workout was).
   - Sports: once a week (Saturday, else Sunday, else last planned day). Takes a training slot at 3+/week, otherwise a bonus on a weekend rest day. Skipped if a sport is already logged that week.
+- **Hunter Rank (Phase 4):** rules in `domain/HunterRank.kt` (`ScoreRules`, `Ranks`), roster in `assets/rivals.json` (25 characters: id, name, series, colour, startXp, xpPerWeek, blurb, onPassed, onPassing).
+  - Daily XP: workout day 50 + 1 per 5 kcal (cap 100); tracker pool 60/day split across enabled trackers (goal met = share; all off = pool on workout days). Weekly target met: +150 × consecutive weeks (max ×3).
+  - Ranks: E 0 · D 1,500 · C 5,000 · B 11,000 · A 19,000 · S 30,000 · National 45,000 · Monarch 65,000. E–S have levels I–III.
+  - Rivals: head start + XP/week × weeks since you started + a small wobble (never decreasing). At ~1,100 XP/week: Mumen Rider in days, Bakugo ~2 months, All Might ~8 months, Saitama/Sung Jinwoo ~13 months.
+  - Custom rivals (name, XP/week, head start) in the app; avatar from the gallery (256 px copy in app storage).
+  - System messages on Today and Rank for rank-ups and overtakes since you last looked.
 - **Sleep rating:** duration 7–9 h good, 6–7 / 9–10 h fair, else poor; timing by sleep midpoint (00:00–05:00 good). The timing window is an app rule of thumb. A night is filed under the day you woke up.
 
 ## Library versions
@@ -36,22 +42,23 @@ HunterSystem/
   app/build.gradle.kts                 app config (ids, SDK levels, dependencies)
   app/src/main/assets/exercises.json   175 exercises (Gym 61, Bodyweight 47, Cardio & Sports 42, Warm-up & Stretching 25)
   app/src/main/assets/foods.json       23 common foods with protein per serving
+  app/src/main/assets/rivals.json      Hunter Rank roster (edit to add/rename rivals or change their pace)
   app/src/main/res/xml/backup_paths.xml  FileProvider path for sharing backups
   app/src/main/java/app/huntersystem/
     HunterApp.kt                       Application + AppContainer (manual wiring), runs the roll-up on start
     MainActivity.kt
     domain/                            pure Kotlin: models, calories, routines, trackers, retention
       Exercise.kt Profile.kt Workout.kt Methods.kt CalorieCalculator.kt Routines.kt ExerciseLibrary.kt
-      Trackers.kt (foods, targets, sleep rules)  Retention.kt (weekly roll-up)  Recommender.kt (plan rules)
+      Trackers.kt (foods, targets, sleep rules)  Retention.kt (weekly roll-up)  Recommender.kt (plan rules)  HunterRank.kt (XP, ranks, rivals, badges)
     data/                              Room database + repositories
-      Entities.kt Daos.kt HunterDatabase.kt Repositories.kt TrackerRepository.kt DataRepository.kt PlanRepository.kt
+      Entities.kt Daos.kt HunterDatabase.kt Repositories.kt TrackerRepository.kt DataRepository.kt PlanRepository.kt RankRepository.kt
     ui/
       theme/ components/ nav/ onboarding/ today/ train/ profile/ calendar/ trackers/
-  app/src/test/.../DomainTest.kt       21 unit tests for the maths, routines, trackers, roll-up and recommender
+  app/src/test/.../DomainTest.kt       24 unit tests for the maths, routines, trackers, roll-up, recommender and Hunter Rank
   docs/PROJECT_STATE.md                this file
 ```
 
-## Data model (Room, version 2)
+## Data model (Room, version 3)
 - `profile` (single row): body, goal, frequency, setup, sports, tracker toggles, protein/water target overrides (0 = automatic)
 - `baseline`: exerciseId → reps / hold seconds / kg
 - `workout_session`: start/end, ACTIVE/DONE, body weight snapshot, warm-up state, kcal, volume, epochDay
@@ -59,16 +66,17 @@ HunterSystem/
 - `favourite` (EXERCISE/FOOD), `custom_exercise`
 - `food` (edits to bundled foods + custom foods), `food_log`, `water_log`, `sleep_log`
 - `weekly_summary`: per Monday-week totals kept after 12 months (workouts, days, kcal, volume, reps, cardio time, km, per-exercise counts as JSON, protein/water/sleep totals and good nights). This is what Recap will read for older periods.
-- Migration v1 → v2 keeps all existing data.
+- `custom_rival`, `meta` (key/value: rank clock start, last-seen rank and rivals), `weekly_summary.xp`.
+- Migrations v1 → v2 → v3 keep all existing data.
 
 ## What works
 - **Phase 1:** onboarding; Today (kcal, weekly sessions vs target, streak); workout logging with warm-up card, multi-select picker, smart pre-fill, steppers, live kcal, finish summary with matched cool-down; library with search, favourites, frequently done, custom exercises; history; profile.
 - **Phase 2:** warm-up/cool-down calories; edit/delete any workout; calendar with month grid and dots (workout, protein, water, sleep); day view with "add a missed workout" and trackers for that day; protein tracker (quick picks, food list, custom foods, editable values, undo); water tracker (glass/bottle/custom ml, undo); sleep tracker (bed/wake times, duration + timing rating, tip); 12-month roll-up; backup share/save/import; delete all data.
 - **Phase 3:** Today's quest card with the week strip (✓ done, ● planned, ★ sport, – rest), today's exercises with sets/reps/kg and the reason for each, time and kcal estimate, one-tap start that pre-fills the workout, rest-day reason with "Train anyway", Gym/Home switch, "How your plan works" info.
+- **Phase 4:** Rank tab (status panel with rank, title, XP bar, weekly XP, pace, week streak; leaderboard with catch-up estimates; custom rivals; 14 badges; gallery avatar; "How scoring works"); system messages for rank-ups and overtakes.
 
 ## Roadmap
-- **Phase 4 (next):** Hunter Rank, leaderboard and rivals config, badges, titles
-- Phase 5: About & Methods page, **Recap** (6-month and yearly "Wrapped"-style summary, viewable any time), UI polish, light mode, gallery avatar
+- **Phase 5 (next):** About & Methods page, **Recap** (6-month and yearly "Wrapped"-style summary, viewable any time), UI polish, light mode, gallery avatar
 - Phase 6: signed release APK, shrinking, updates without data loss
 
 ## How it's verified

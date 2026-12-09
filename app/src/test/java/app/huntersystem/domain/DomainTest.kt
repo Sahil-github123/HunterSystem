@@ -288,4 +288,57 @@ class DomainTest {
         assertTrue(home.minutes > Routines.WARM_UP_MINUTES && home.kcal > 0)
         assertTrue(Recommender.methodText(Goal.BUILD_MUSCLE).contains("+${PlanRules.WEIGHT_STEP_KG} kg"))
     }
+
+    // ---------------------------------------------------------------- Phase 4: Hunter Rank
+
+    @Test
+    fun rosterIsValidAndRivalsNeverLoseXp() {
+        val file = Rivals.parse(File("src/main/assets/rivals.json").readText())
+        assertTrue(file.rivals.size >= 20)
+        assertEquals(emptyList<String>(), Rivals.validate(file))
+        file.rivals.forEach { r ->
+            var prev = Rivals.xpAt(r, 0)
+            for (d in 1L..400L) {
+                val x = Rivals.xpAt(r, d)
+                assertTrue("${r.id} went down on day $d", x >= prev)
+                prev = x
+            }
+        }
+    }
+
+    @Test
+    fun ranksAndLevels() {
+        assertEquals("E-I", Ranks.of(0).label)
+        assertEquals("E-II", Ranks.of(500).label)
+        assertEquals("D-I", Ranks.of(1_500).label)
+        assertEquals("S-III", Ranks.of(44_999).label)
+        assertEquals("National", Ranks.of(45_000).label)
+        assertEquals("Monarch", Ranks.of(1_000_000).label)
+        assertEquals(1f, Ranks.of(1_000_000).progress)
+        assertEquals(0.5f, Ranks.of(250).progress, 0.01f)
+    }
+
+    @Test
+    fun scoringFormula() {
+        val monday = Retention.weekStart(20_000)
+        val days = listOf(0L, 2L, 4L, 6L).map { DayFacts(monday + it, workouts = 1, kcal = 300.0) }
+        val none = TrackerFlags(false, false, false)
+        // 4 x (50 + 60 effort) + 4 x 60 tracker pool on workout days + 150 weekly bonus
+        val s = Scoring.score(days, monday + 6, none, 4, 0, { 0 })
+        assertEquals(440, s.workoutXp)
+        assertEquals(240, s.trackerXp)
+        assertEquals(150, s.weekXp)
+        assertEquals(830, s.total)
+        assertEquals(1, s.weekStreak)
+        // Second week also met -> bonus doubles.
+        val two = Scoring.score(days + days.map { it.copy(epochDay = it.epochDay + 7) }, monday + 13, none, 4, 0, { 0 })
+        assertEquals(150 + 300, two.weekXp)
+        // Trackers share the pool: protein + water on, only protein met -> 30.
+        val f = DayFacts(monday, proteinG = 120.0, waterMl = 1000)
+        assertEquals(30, ScoreRules.trackerXp(f, TrackerFlags(true, true, false), 110, 2000))
+        assertEquals(60, ScoreRules.trackerXp(f, TrackerFlags(true, false, false), 110, 2000))
+        assertEquals(3, Rivals.weeksToCatch(1000, 1100, 2000, 750))
+        assertEquals(null, Rivals.weeksToCatch(1000, 500, 2000, 750))
+        assertTrue(ScoreRules.methodText(4, none).contains("+${ScoreRules.WEEK_TARGET_XP} XP"))
+    }
 }

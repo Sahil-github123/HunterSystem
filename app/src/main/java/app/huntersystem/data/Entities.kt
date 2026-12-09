@@ -218,6 +218,31 @@ data class WeeklySummaryEntity(
     val sleepTotalMin: Int,
     val sleepNights: Int,
     val sleepGoodNights: Int,
+    /** Hunter Rank XP earned that week, kept so the total never shrinks after the detail is deleted. (DB version 3.) */
+    val xp: Int = 0,
 )
 
 data class DayAmount(val epochDay: Long, val amount: Double)
+
+// ---------------------------------------------------------------- Hunter Rank (DB version 3)
+
+/** A rival you added in the app (the built-in roster is in assets/rivals.json). */
+@Serializable
+@Entity(tableName = "custom_rival")
+data class CustomRivalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val startXp: Int,
+    val xpPerWeek: Int,
+    val color: String,
+    val createdAt: Long,
+)
+
+/** Small key-value settings, e.g. the rank and rivals you last saw (for "system messages"). */
+@Entity(tableName = "meta")
+data class MetaEntity(
+    @PrimaryKey val key: String,
+    val value: String,
+)
+
+data class DayWorkouts(val epochDay: Long, val workouts: Int, val kcal: Double)

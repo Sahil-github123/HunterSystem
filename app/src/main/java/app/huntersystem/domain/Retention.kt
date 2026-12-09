@@ -32,6 +32,8 @@ data class WeekSummary(
     val sleepTotalMin: Int = 0,
     val sleepNights: Int = 0,
     val sleepGoodNights: Int = 0,
+    /** Hunter Rank XP earned that week. */
+    val xp: Int = 0,
 ) {
     /** Adds a later roll-up of the same week (e.g. a workout backfilled into an already-summarised week). */
     fun merge(o: WeekSummary): WeekSummary = copy(
@@ -50,6 +52,7 @@ data class WeekSummary(
         sleepTotalMin = sleepTotalMin + o.sleepTotalMin,
         sleepNights = sleepNights + o.sleepNights,
         sleepGoodNights = sleepGoodNights + o.sleepGoodNights,
+        xp = xp + o.xp,
     )
 }
 

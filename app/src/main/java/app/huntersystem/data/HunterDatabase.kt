@@ -21,6 +21,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WaterLogEntity::class,
         SleepLogEntity::class,
         WeeklySummaryEntity::class,
+        CustomRivalEntity::class,
+        MetaEntity::class,
     ],
     version = HunterDatabase.VERSION,
     exportSchema = true,
@@ -31,10 +33,11 @@ abstract class HunterDatabase : RoomDatabase() {
     abstract fun extrasDao(): ExerciseExtrasDao
     abstract fun trackerDao(): TrackerDao
     abstract fun maintenanceDao(): MaintenanceDao
+    abstract fun rankDao(): RankDao
 
     companion object {
         const val FILE_NAME = "hunter.db"
-        const val VERSION = 2
+        const val VERSION = 3
 
         /** v1 -> v2: protein/water target overrides, tracker tables and weekly summaries. Keeps all existing data. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -71,9 +74,21 @@ abstract class HunterDatabase : RoomDatabase() {
             }
         }
 
+        /** v2 -> v3: Hunter Rank (custom rivals, settings, XP kept in weekly summaries). Keeps all existing data. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `weekly_summary` ADD COLUMN `xp` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `custom_rival` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                        "`startXp` INTEGER NOT NULL, `xpPerWeek` INTEGER NOT NULL, `color` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE TABLE IF NOT EXISTS `meta` (`key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`key`))")
+            }
+        }
+
         fun create(context: Context): HunterDatabase =
             Room.databaseBuilder(context, HunterDatabase::class.java, FILE_NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

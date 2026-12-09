@@ -1,6 +1,10 @@
 package app.huntersystem.data
 
+import app.huntersystem.domain.DayFacts
 import app.huntersystem.domain.Retention
+import app.huntersystem.domain.Scoring
+import app.huntersystem.domain.Targets
+import app.huntersystem.domain.TrackerFlags
 import app.huntersystem.domain.Routines
 import app.huntersystem.domain.SessionFacts
 import app.huntersystem.domain.SleepResult
@@ -43,6 +47,7 @@ data class BackupFile(
     val water: List<WaterLogEntity> = emptyList(),
     val sleep: List<SleepLogEntity> = emptyList(),
     val weeklySummaries: List<WeeklySummaryEntity> = emptyList(),
+    val customRivals: List<CustomRivalEntity> = emptyList(),
 ) {
     val workoutCount: Int get() = sessions.count { it.status == SessionEntity.DONE }
 
@@ -82,6 +87,7 @@ sealed interface ImportCheck {
 /** Backup export/import, delete-all and the yearly roll-up into weekly summaries. */
 class DataRepository(
     private val dao: MaintenanceDao,
+    private val profileDao: ProfileDao,
     private val exercises: ExerciseRepository,
 ) {
     private val lock = Mutex()
@@ -161,12 +167,36 @@ class DataRepository(
         val sleepByDay: Map<Long, SleepResult> = sleep.groupBy { it.epochDay }
             .mapValues { (_, v) -> v.maxBy { it.loggedAt }.let { SleepRules.rate(it.bedMin, it.wakeMin) } }
 
-        val fresh = Retention.summarize(facts, protein, waterByDay, sleepByDay)
+        val xpByWeek = archiveXp(sessions, protein, waterByDay, sleepByDay)
+        val fresh = Retention.summarize(facts, protein, waterByDay, sleepByDay).map { it.copy(xp = xpByWeek[it.weekStart] ?: 0) }
         // A week can already have a summary if an old day was edited after an earlier roll-up: add to it.
         val existing = dao.summariesFor(fresh.map { it.weekStart }).associateBy { it.weekStart }
         val merged = fresh.map { w -> existing[w.weekStart]?.toDomain()?.merge(w) ?: w }
         dao.applyRollUp(cutoff, merged.map { it.toEntity() })
         merged.size
+    }
+
+    /** Hunter Rank XP per week for days about to be rolled up, scored with today's settings. */
+    private suspend fun archiveXp(
+        sessions: List<SessionEntity>,
+        protein: Map<Long, Double>,
+        water: Map<Long, Int>,
+        sleep: Map<Long, SleepResult>,
+    ): Map<Long, Int> {
+        val pe = profileDao.get() ?: return emptyMap()
+        val p = ProfileRepository.toDomain(pe)
+        val on = TrackerFlags(p.trackProtein, p.trackWater, p.trackSleep)
+        val byDay = sessions.groupBy { it.epochDay }
+        val days = (byDay.keys + protein.keys + water.keys + sleep.keys).map { d ->
+            DayFacts(d, byDay[d]?.size ?: 0, byDay[d]?.sumOf { it.kcal } ?: 0.0, protein[d] ?: 0.0, water[d] ?: 0, sleep[d]?.overall)
+        }
+        return days.groupBy { Retention.weekStart(it.epochDay) }.mapValues { (week, list) ->
+            Scoring.score(
+                list, week + 6, on, p.sessionsPerWeekTarget,
+                Targets.proteinG(p, pe.proteinTargetG),
+                { worked -> Targets.waterMl(p, worked, pe.waterTargetMl) },
+            ).total
+        }
     }
 
     companion object {
@@ -192,6 +222,7 @@ class DataRepository(
             sleepTotalMin = sleepTotalMin,
             sleepNights = sleepNights,
             sleepGoodNights = sleepGoodNights,
+            xp = xp,
         )
 
         fun WeekSummary.toEntity() = WeeklySummaryEntity(
@@ -211,6 +242,7 @@ class DataRepository(
             sleepTotalMin = sleepTotalMin,
             sleepNights = sleepNights,
             sleepGoodNights = sleepGoodNights,
+            xp = xp,
         )
     }
 }

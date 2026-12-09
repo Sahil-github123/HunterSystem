@@ -126,6 +126,7 @@ class DataViewModel(private val c: AppContainer) : ViewModel() {
         confirmDelete = false
         job {
             c.data.deleteEverything()
+            c.ranks.removeAvatar()
             onDone()
         }
     }
