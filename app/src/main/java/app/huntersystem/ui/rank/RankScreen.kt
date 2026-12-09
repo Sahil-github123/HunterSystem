@@ -101,7 +101,7 @@ fun hexColor(hex: String): Color = runCatching { Color(("FF" + hex.removePrefix(
 fun rankColor(r: RankInfo): Color = Color(r.tier.color)
 
 @Composable
-fun RankScreen() {
+fun RankScreen(onOpenRecap: () -> Unit) {
     val vm = hunterViewModel { RankViewModel(it) }
     val st by vm.state.collectAsStateWithLifecycle()
     var info by remember { mutableStateOf(false) }
@@ -137,6 +137,9 @@ fun RankScreen() {
         }
         if (s.events.isNotEmpty()) {
             item { SystemMessages(s.events, vm::markSeen) }
+        }
+        item {
+            OutlinedButton(onClick = onOpenRecap, modifier = Modifier.fillMaxWidth()) { Text("View your Recap: last 6 months · this year") }
         }
         item { SectionHeader("Leaderboard") }
         items(s.board, key = { it.id }) { row ->

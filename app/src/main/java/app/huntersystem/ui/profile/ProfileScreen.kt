@@ -27,8 +27,6 @@ import androidx.lifecycle.viewModelScope
 import app.huntersystem.AppContainer
 import app.huntersystem.BuildConfig
 import app.huntersystem.domain.Exercise
-import app.huntersystem.domain.Methods
-import app.huntersystem.ui.components.InfoDialog
 import app.huntersystem.ui.components.SectionHeader
 import app.huntersystem.ui.components.SystemPanel
 import app.huntersystem.ui.nav.hunterViewModel
@@ -83,12 +81,11 @@ class ProfileViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun ProfileScreen(onDataReset: (hasProfile: Boolean) -> Unit) {
+fun ProfileScreen(onOpenAbout: () -> Unit, onOpenRecap: () -> Unit, onDataReset: (hasProfile: Boolean) -> Unit) {
     val vm = hunterViewModel { ProfileViewModel(it) }
     val sports by vm.sports.collectAsStateWithLifecycle()
     val counts by vm.libraryCount.collectAsStateWithLifecycle()
     val d = vm.draft
-    var showMethod by remember { mutableStateOf(false) }
 
     LaunchedEffect(vm.saved) {
         if (vm.saved) {
@@ -147,14 +144,12 @@ fun ProfileScreen(onDataReset: (hasProfile: Boolean) -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedButton(onClick = { showMethod = true }) { Text("How calories are calculated") }
+                    Button(onClick = onOpenAbout, modifier = Modifier.fillMaxWidth()) { Text("About & Methods") }
+                    OutlinedButton(onClick = onOpenRecap, modifier = Modifier.fillMaxWidth()) { Text("Your Recap") }
                 }
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
 
-    if (showMethod) {
-        InfoDialog("How calories are estimated", Methods.calorieMethodText(d?.toProfile()?.weightKg ?: 70.0)) { showMethod = false }
-    }
 }

@@ -141,6 +141,29 @@ abstract class WorkoutDao {
     )
     abstract fun observeDayExercises(fromDay: Long): Flow<List<DayExercise>>
 
+    // ---- Recap
+    @Query("SELECT * FROM workout_session WHERE status = 'DONE' AND epochDay BETWEEN :from AND :to")
+    abstract suspend fun finishedBetween(from: Long, to: Long): List<SessionEntity>
+
+    @Query(
+        """
+        SELECT s.epochDay AS epochDay, se.exerciseId AS exerciseId
+        FROM session_exercise se JOIN workout_session s ON s.id = se.sessionId
+        WHERE s.status = 'DONE' AND s.epochDay BETWEEN :from AND :to
+        """
+    )
+    abstract suspend fun dayExercisesBetween(from: Long, to: Long): List<DayExercise>
+
+    @Query(
+        """
+        SELECT COALESCE(SUM(es.distanceKm), 0) FROM exercise_set es
+        JOIN session_exercise se ON se.id = es.sessionExerciseId
+        JOIN workout_session s ON s.id = se.sessionId
+        WHERE s.status = 'DONE' AND es.done = 1 AND s.epochDay BETWEEN :from AND :to
+        """
+    )
+    abstract suspend fun distanceBetween(from: Long, to: Long): Double
+
     @Query("SELECT COUNT(*) FROM session_exercise WHERE sessionId = :sessionId")
     abstract suspend fun countItems(sessionId: Long): Int
 

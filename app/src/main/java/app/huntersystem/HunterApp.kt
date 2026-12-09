@@ -8,6 +8,7 @@ import app.huntersystem.data.ExerciseRepository
 import app.huntersystem.data.HunterDatabase
 import app.huntersystem.data.PlanRepository
 import app.huntersystem.data.RankRepository
+import app.huntersystem.data.RecapRepository
 import app.huntersystem.data.ProfileRepository
 import app.huntersystem.data.TrackerRepository
 import app.huntersystem.data.WorkoutRepository
@@ -43,6 +44,7 @@ class AppContainer(context: Context) {
     val data = DataRepository(db.maintenanceDao(), db.profileDao(), exercises)
     val plans = PlanRepository(db.workoutDao(), exercises, profiles, workouts)
     val ranks = RankRepository(context, db.rankDao(), db.trackerDao(), trackers)
+    val recaps = RecapRepository(db.workoutDao(), db.trackerDao(), db.rankDao(), db.maintenanceDao(), exercises, trackers)
 
     /** Per-day markers for the calendar: workouts plus any tracker entries. */
     val dayMarks: Flow<Map<Long, DayMark>> = combine(

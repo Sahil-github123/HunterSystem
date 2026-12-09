@@ -1,6 +1,6 @@
 # Hunter System: project state
 
-_Last updated: end of Phase 4 (v0.6.0), 9 Dec 2026_
+_Last updated: end of Phase 5 (v0.7.0), 9 Dec 2026_
 
 Repo: github.com/Sahil-github123/HunterSystem (branch `main`).
 
@@ -30,6 +30,11 @@ Repo: github.com/Sahil-github123/HunterSystem (branch `main`).
   - Rivals: head start + XP/week × weeks since you started + a small wobble (never decreasing). At ~1,100 XP/week: Mumen Rider in days, Bakugo ~2 months, All Might ~8 months, Saitama/Sung Jinwoo ~13 months.
   - Custom rivals (name, XP/week, head start) in the app; avatar from the gallery (256 px copy in app storage).
   - System messages on Today and Rank for rank-ups and overtakes since you last looked.
+  - Rivals' XP is computed to the minute (the screen refreshes every minute) and each row shows "+XP today".
+  - Photos: your avatar and any rival can use a photo you pick from your gallery (stored as 256 px copies in app storage). No character art is bundled; default badges, rank emblems and medals are drawn in code.
+- **Recap (Phase 5):** `domain/Recap.kt`. Periods: last 6 months, this year (1 Jan to today), last year. Swipeable slides: quests cleared, energy (samosas), kg lifted (small cars), signature moves, rhythm (streak, favourite day, active weeks), game days and recovery, Hunter class (Relentless/Steady/Awakening + Iron Vanguard / Calisthenics Ronin / Shadow Runner / Arena Champion / Balanced Hunter) and XP earned. Older weeks come from weekly summaries.
+- **About & Methods (Phase 5):** Profile → About & Methods. Every method text is generated from the same constants as the maths. Licences list is maintained by hand from the version catalog (no extra plugin, keeps the APK small).
+- **Light mode:** not built. The Solo Leveling look is designed dark, and a second theme doubles testing; revisit after Phase 6 if wanted.
 - **Sleep rating:** duration 7–9 h good, 6–7 / 9–10 h fair, else poor; timing by sleep midpoint (00:00–05:00 good). The timing window is an app rule of thumb. A night is filed under the day you woke up.
 
 ## Library versions
@@ -49,12 +54,12 @@ HunterSystem/
     MainActivity.kt
     domain/                            pure Kotlin: models, calories, routines, trackers, retention
       Exercise.kt Profile.kt Workout.kt Methods.kt CalorieCalculator.kt Routines.kt ExerciseLibrary.kt
-      Trackers.kt (foods, targets, sleep rules)  Retention.kt (weekly roll-up)  Recommender.kt (plan rules)  HunterRank.kt (XP, ranks, rivals, badges)
+      Trackers.kt (foods, targets, sleep rules)  Retention.kt (weekly roll-up)  Recommender.kt (plan rules)  HunterRank.kt (XP, ranks, rivals, badges)  Recap.kt
     data/                              Room database + repositories
-      Entities.kt Daos.kt HunterDatabase.kt Repositories.kt TrackerRepository.kt DataRepository.kt PlanRepository.kt RankRepository.kt
+      Entities.kt Daos.kt HunterDatabase.kt Repositories.kt TrackerRepository.kt DataRepository.kt PlanRepository.kt RankRepository.kt RecapRepository.kt
     ui/
-      theme/ components/ nav/ onboarding/ today/ train/ profile/ calendar/ trackers/
-  app/src/test/.../DomainTest.kt       24 unit tests for the maths, routines, trackers, roll-up, recommender and Hunter Rank
+      theme/ components/ nav/ onboarding/ today/ train/ profile/ calendar/ trackers/ rank/ recap/ about/
+  app/src/test/.../DomainTest.kt       25 unit tests for the maths, routines, trackers, roll-up, recommender, Hunter Rank and Recap
   docs/PROJECT_STATE.md                this file
 ```
 
@@ -74,10 +79,10 @@ HunterSystem/
 - **Phase 2:** warm-up/cool-down calories; edit/delete any workout; calendar with month grid and dots (workout, protein, water, sleep); day view with "add a missed workout" and trackers for that day; protein tracker (quick picks, food list, custom foods, editable values, undo); water tracker (glass/bottle/custom ml, undo); sleep tracker (bed/wake times, duration + timing rating, tip); 12-month roll-up; backup share/save/import; delete all data.
 - **Phase 3:** Today's quest card with the week strip (✓ done, ● planned, ★ sport, – rest), today's exercises with sets/reps/kg and the reason for each, time and kcal estimate, one-tap start that pre-fills the workout, rest-day reason with "Train anyway", Gym/Home switch, "How your plan works" info.
 - **Phase 4:** Rank tab (status panel with rank, title, XP bar, weekly XP, pace, week streak; leaderboard with catch-up estimates; custom rivals; 14 badges; gallery avatar; "How scoring works"); system messages for rank-ups and overtakes.
+- **Phase 5:** About & Methods page (calories, protein, water, sleep, plan, Hunter Rank, disclaimers, privacy, version and licences); Recap with three periods; live rival XP; photos for you and rivals; drawn emblems, badges and medals.
 
 ## Roadmap
-- **Phase 5 (next):** About & Methods page, **Recap** (6-month and yearly "Wrapped"-style summary, viewable any time), UI polish, light mode, gallery avatar
-- Phase 6: signed release APK, shrinking, updates without data loss
+- **Phase 6 (next):** signed release APK, shrinking, updates without data loss
 
 ## How it's verified
 Google's Maven repo isn't reachable from the build sandbox, so every delivery is checked by (1) compiling all app sources against desktop Compose plus small Android stubs, (2) running the domain unit tests on the JVM, and (3) running the Room SQL (queries and migrations) in SQLite. The first real Android build happens on Sahil's machine with `./gradlew installDebug`.

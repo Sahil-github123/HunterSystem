@@ -36,6 +36,8 @@ import app.huntersystem.ui.calendar.DayScreen
 import app.huntersystem.ui.onboarding.OnboardingScreen
 import app.huntersystem.ui.profile.ProfileScreen
 import app.huntersystem.ui.rank.RankScreen
+import app.huntersystem.ui.about.AboutScreen
+import app.huntersystem.ui.recap.RecapScreen
 import app.huntersystem.ui.today.TodayScreen
 import app.huntersystem.ui.trackers.FoodScreen
 import app.huntersystem.ui.train.ExercisePickerScreen
@@ -53,6 +55,8 @@ object Routes {
     const val TRAIN = "train"
     const val PROFILE = "profile"
     const val RANK = "rank"
+    const val ABOUT = "about"
+    const val RECAP = "recap"
     const val SESSION = "session"
     const val EDIT = "edit/{id}"
     const val PICKER = "picker/{add}/{sid}"
@@ -143,14 +147,20 @@ fun HunterRoot() {
                     onOpenSession = { nav.navigate(Routes.summary(it, false)) },
                 )
             }
-            composable(Routes.RANK) { RankScreen() }
+            composable(Routes.RANK) { RankScreen(onOpenRecap = { nav.navigate(Routes.RECAP) { launchSingleTop = true } }) }
+            composable(Routes.ABOUT) { AboutScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.RECAP) { RecapScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.PROFILE) {
-                ProfileScreen(onDataReset = { hasProfile ->
-                    // Start over from a clean back stack so no screen keeps showing replaced data.
-                    nav.navigate(if (hasProfile) Routes.TODAY else Routes.ONBOARDING) {
-                        popUpTo(nav.graph.id) { inclusive = true }
-                    }
-                })
+                ProfileScreen(
+                    onOpenAbout = { nav.navigate(Routes.ABOUT) { launchSingleTop = true } },
+                    onOpenRecap = { nav.navigate(Routes.RECAP) { launchSingleTop = true } },
+                    onDataReset = { hasProfile ->
+                        // Start over from a clean back stack so no screen keeps showing replaced data.
+                        nav.navigate(if (hasProfile) Routes.TODAY else Routes.ONBOARDING) {
+                            popUpTo(nav.graph.id) { inclusive = true }
+                        }
+                    },
+                )
             }
             composable(Routes.SESSION) {
                 SessionScreen(

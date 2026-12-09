@@ -341,4 +341,36 @@ class DomainTest {
         assertEquals(null, Rivals.weeksToCatch(1000, 500, 2000, 750))
         assertTrue(ScoreRules.methodText(4, none).contains("+${ScoreRules.WEEK_TARGET_XP} XP"))
     }
+
+    // ---------------------------------------------------------------- Phase 5: Recap
+
+    @Test
+    fun recapSummarisesAPeriod() {
+        val l = lib()
+        val today = LocalDate(2026, 12, 9)
+        val days = listOf(today - 1, today - 2, today - 3, today - 10)
+        val sessions = days.map { RecapSession(it, 45, 300.0, 1000.0) }
+        val ex = days.flatMap { listOf(it to "bench_press_barbell", it to "back_squat_barbell") } + (today - 10 to "football")
+        val input = RecapInput(
+            RecapPeriod.LAST_6_MONTHS, today, sessions, ex, 5.0, emptyMap(), emptyMap(), emptyMap(), emptyList(), l,
+            TrackerFlags(false, false, false), 0, { 0 }, 3,
+        )
+        val r = Recap.build(input)
+        assertEquals(4, r.workouts)
+        assertEquals(180, r.minutes)
+        assertEquals(1200.0, r.kcal, 0.0)
+        assertEquals(3, r.longestStreak)
+        assertEquals(listOf("Bench press (barbell)", "Squats (barbell)"), r.topExercises.map { it.name }.sorted())
+        assertEquals("Football (casual)", r.sportsPlayed.single().name)
+        assertTrue(r.hunterClass.endsWith("Iron Vanguard"))
+        assertTrue(r.xp > 0)
+        // Ranges: this year starts on 1 Jan, last year is the full previous year.
+        assertEquals(java.time.LocalDate.of(2026, 1, 1).toEpochDay(), RecapPeriod.THIS_YEAR.range(today).first)
+        assertEquals(365, RecapPeriod.LAST_YEAR.range(today).let { (it.last - it.first + 1).toInt() })
+        // Empty period.
+        assertTrue(Recap.build(input.copy(sessions = emptyList(), exerciseDays = emptyList())).isEmpty)
+    }
+
+    @Suppress("FunctionName")
+    private fun LocalDate(y: Int, m: Int, d: Int): Long = java.time.LocalDate.of(y, m, d).toEpochDay()
 }
