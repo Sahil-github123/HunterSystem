@@ -60,6 +60,8 @@ data class SessionEntity(
     val volumeKg: Double = 0.0,
     /** Local calendar day (days since 1970-01-01) the session started on. */
     val epochDay: Long,
+    /** Sets the workout held when it was finished, ticked or not (routines excluded). 0 = saved before v1.2.0. */
+    val plannedSets: Int = 0,
 ) {
     companion object {
         const val ACTIVE = "ACTIVE"
@@ -146,6 +148,21 @@ data class CustomExerciseEntity(
 data class ExerciseCount(val exerciseId: String, val sessions: Int)
 
 data class DayExercise(val epochDay: Long, val exerciseId: String)
+
+/** One ticked set with its workout and exercise, for the Hunter stats. */
+data class DoneSetRow(
+    val exerciseId: String,
+    val sessionId: Long,
+    val epochDay: Long,
+    val startedAt: Long,
+    val reps: Int,
+    val weightKg: Double,
+    val durationSec: Int,
+    val distanceKm: Double,
+)
+
+/** One finished workout's set counts, for quest progress. */
+data class SessionSetsRow(val epochDay: Long, val plannedSets: Int, val doneSets: Int)
 
 // ---------------------------------------------------------------- Trackers (DB version 2)
 

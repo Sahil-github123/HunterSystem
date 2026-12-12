@@ -396,6 +396,12 @@ class WorkoutRepository(
      * still records the real length. Calories don't depend on it (they come from the sets).
      */
     suspend fun finish(sessionId: Long, minutes: Int? = null): Long? {
+        // Count the sets before unticked ones are dropped, so the quest knows what was left undone.
+        // Editing a workout later never lowers the count, so re-saving a half-done workout keeps it half-done.
+        val planned = dao.countAllSets(sessionId)
+        dao.getSession(sessionId)?.let { s ->
+            if (planned > s.plannedSets) dao.updateSession(s.copy(plannedSets = planned))
+        }
         dao.deleteUndoneSets(sessionId)
         dao.deleteEmptyItems(sessionId)
         val s = dao.getSession(sessionId) ?: return null

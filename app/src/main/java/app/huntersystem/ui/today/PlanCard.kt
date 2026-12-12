@@ -38,6 +38,7 @@ import app.huntersystem.data.TodayPlan
 import app.huntersystem.domain.DayPlan
 import app.huntersystem.domain.DayStatus
 import app.huntersystem.domain.PlannedExercise
+import app.huntersystem.domain.QuestProgress
 import app.huntersystem.domain.Recommender
 import app.huntersystem.domain.Retention
 import app.huntersystem.domain.TrackingMode
@@ -65,7 +66,7 @@ fun PlanCard(
 
     SystemPanel(title = "Today's quest", accent = HunterColors.MonarchViolet, modifier = Modifier.animateContentSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            WeekStrip(plan.week, plan.today.epochDay, Modifier.weight(1f))
+            WeekStrip(plan.week, plan.today.epochDay, plan.quests, Modifier.weight(1f))
             IconButton(onClick = { showMethod = true }) {
                 Icon(Icons.Filled.Info, contentDescription = "How your plan works", tint = MaterialTheme.colorScheme.primary)
             }
@@ -79,7 +80,16 @@ fun PlanCard(
         }
         when (status) {
             DayStatus.DONE -> {
-                Text("Quest complete ✓", style = MaterialTheme.typography.titleLarge, color = HunterColors.Success)
+                val q = plan.quests[plan.today.epochDay]
+                if (q == null || q.cleared) {
+                    Text("Quest complete ✓", style = MaterialTheme.typography.titleLarge, color = HunterColors.Success)
+                } else {
+                    Text("Quest incomplete", style = MaterialTheme.typography.titleLarge, color = HunterColors.Warning)
+                    Text(
+                        "${q.done} of ${q.planned} sets cleared. Start another workout today and finish the rest to clear it.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 Text("Next up: ${s.title} (${s.focus}).", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             DayStatus.REST -> {
@@ -173,13 +183,14 @@ private fun target(p: PlannedExercise): String {
 
 private val dayLetters = listOf("M", "T", "W", "T", "F", "S", "S")
 
-/** Mon–Sun: ✓ done, ● planned, ★ sport, – rest, · past without a workout. */
+/** Mon–Sun: ✓ cleared, ◐ partly done, ● planned, ★ sport, – rest, · past without a workout. */
 @Composable
-private fun WeekStrip(week: List<DayPlan>, today: Long, modifier: Modifier = Modifier) {
+private fun WeekStrip(week: List<DayPlan>, today: Long, quests: Map<Long, QuestProgress>, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.SpaceBetween) {
         week.forEach { d ->
             val (mark, color) = when (d.status) {
-                DayStatus.DONE -> "✓" to HunterColors.Success
+                DayStatus.DONE ->
+                    if (quests[d.epochDay]?.cleared == false) "◐" to HunterColors.Warning else "✓" to HunterColors.Success
                 DayStatus.TRAIN -> "●" to MaterialTheme.colorScheme.primary
                 DayStatus.SPORT -> "★" to HunterColors.Warning
                 DayStatus.REST -> "–" to MaterialTheme.colorScheme.onSurfaceVariant

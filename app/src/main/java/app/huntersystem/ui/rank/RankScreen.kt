@@ -65,6 +65,7 @@ import app.huntersystem.domain.Badge
 import app.huntersystem.domain.RankInfo
 import app.huntersystem.domain.RecapPeriod
 import app.huntersystem.domain.ScoreRules
+import app.huntersystem.domain.StatSheet
 import app.huntersystem.domain.SystemEvent
 import app.huntersystem.ui.components.InfoDialog
 import app.huntersystem.ui.components.NumberStepper
@@ -79,6 +80,7 @@ import kotlinx.coroutines.launch
 
 class RankViewModel(private val c: AppContainer) : ViewModel() {
     val state: StateFlow<RankState?> = c.ranks.state.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val stats: StateFlow<StatSheet?> = c.stats.sheet.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
         viewModelScope.launch { c.ranks.initIfNeeded() }
@@ -113,6 +115,7 @@ fun rankColor(r: RankInfo): Color = Color(r.tier.color)
 fun RankScreen(onOpenRecap: () -> Unit) {
     val vm = hunterViewModel { RankViewModel(it) }
     val st by vm.state.collectAsStateWithLifecycle()
+    val stats by vm.stats.collectAsStateWithLifecycle()
     // Recompute the class when your XP changes (i.e. after you log something).
     LaunchedEffect(st?.score?.total) { vm.loadClass() }
     var info by remember { mutableStateOf(false) }
@@ -149,6 +152,7 @@ fun RankScreen(onOpenRecap: () -> Unit) {
         if (s.events.isNotEmpty()) {
             item { SystemMessages(s.events, vm::markSeen) }
         }
+        stats?.let { sheet -> item(key = "stats") { StatsPanel(sheet, s.profile.sessionsPerWeekTarget) } }
         item {
             OutlinedButton(onClick = onOpenRecap, modifier = Modifier.fillMaxWidth()) { Text("View your Recap: last 6 months · this year") }
         }

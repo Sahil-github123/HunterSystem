@@ -16,8 +16,8 @@ android {
         applicationId = "app.huntersystem"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.1.0"
+        versionCode = 13
+        versionName = "1.2.0"
     }
 
     // Release signing: reads keystore.properties from the project root (never committed; see docs/RELEASE.md).

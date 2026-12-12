@@ -1,6 +1,7 @@
 package app.huntersystem.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -408,5 +409,84 @@ class DomainTest {
         assertEquals(-3.0, WeightTrend.change(w, 7, 20)!!, 0.001)
         assertEquals(90, RestRules.seconds(TrackingMode.WEIGHT_REPS, Goal.BUILD_MUSCLE))
         assertEquals(null, RestRules.seconds(TrackingMode.DURATION, Goal.BUILD_MUSCLE))
+    }
+
+    // ---------------------------------------------------------------- Phase 8: quest progress & Hunter stats
+
+    @Test
+    fun questProgress() {
+        assertEquals(null, Quest.progress(emptyList()))
+        // Ticked 8 of 12 sets: not cleared.
+        val half = Quest.progress(listOf(SessionSets(planned = 12, done = 8)))!!
+        assertFalse(half.cleared)
+        assertEquals(8, half.done)
+        // Finishing the rest in a second workout clears it.
+        assertTrue(Quest.progress(listOf(SessionSets(12, 8), SessionSets(4, 4)))!!.cleared)
+        // Workouts saved before v1.2.0 (planned = 0) count as cleared.
+        assertTrue(Quest.progress(listOf(SessionSets(0, 5)))!!.cleared)
+        val byDay = Quest.byDay(listOf(1L to SessionSets(10, 10), 2L to SessionSets(10, 3)))
+        assertTrue(byDay.getValue(1).cleared)
+        assertFalse(byDay.getValue(2).cleared)
+    }
+
+    @Test
+    fun hunterStats() {
+        val lib = loadLibrary().exercises.associateBy { it.id }
+        val today = 1000L
+        val (cur, prev) = HunterStats.windows(today, firstDay = today - 3)
+        assertEquals(StatRules.MIN_WINDOW_DAYS, cur.days) // a new hunter is judged on at least a week
+        assertEquals(null, prev)
+        val (full, before) = HunterStats.windows(today, firstDay = today - 100)
+        assertEquals(28, full.days)
+        assertEquals((today - 55)..(today - 28), before!!.range)
+
+        fun set(id: String, session: Long, day: Long, log: SetLog) = DoneSet(id, session, day, day * 1000, log)
+        val sets = buildList {
+            // Bench three times, heavier each time: the 2nd and 3rd workouts set records, the 1st doesn't.
+            listOf(40.0, 42.5, 45.0).forEachIndexed { i, kg ->
+                repeat(4) { add(set("bench_press_barbell", i + 1L, today - 10 + i * 3, SetLog(reps = 8, weightKg = kg))) }
+            }
+            add(set("running", 9, today - 2, SetLog(durationSec = 30 * 60, distanceKm = 5.0)))
+            add(set(Routines.WARM_UP_ID, 1, today - 10, SetLog(durationSec = 300)))
+        }
+        val records = HunterStats.recordDays(sets, { lib[it] }, emptyMap())
+        assertEquals(listOf(today - 7, today - 4), records)
+        val t = HunterStats.totals(sets, { lib[it] }, full, vitality = 0.5, recordDays = records)
+        assertEquals(12, t.strengthSets)
+        assertEquals(30.0, t.cardioMin, 0.01)
+        assertEquals(5.0, t.mobilityMin, 0.01)
+        assertEquals(4, t.workoutDays)
+        val scores = HunterStats.scores(t, weeklyTarget = 3).associateBy { it.kind }
+        assertEquals(19, scores.getValue(StatKind.STR).score) // 12 of 64 sets
+        assertEquals(5, scores.getValue(StatKind.STA).score) // 30 of 600 min
+        assertEquals(33, scores.getValue(StatKind.DIS).score) // 4 of 12 days
+        assertEquals(50, scores.getValue(StatKind.VIT).score)
+        assertEquals(33, scores.getValue(StatKind.GRW).score) // 2 of 6 records
+        assertEquals("E", scores.getValue(StatKind.STR).grade)
+        // Vitality disappears when every tracker is off.
+        assertEquals(5, HunterStats.scores(t.copy(vitality = null), 3).size)
+        val v = HunterStats.vitality(full, TrackerFlags(protein = true, water = false, sleep = false), mapOf(today to 150.0), 120, emptyMap(), { 3000 }, emptySet())
+        assertEquals(1.0 / 28, v!!, 0.0001)
+        assertEquals("S", StatRules.grade(95))
+    }
+
+    @Test
+    fun reminderSchedule() {
+        val now = java.time.LocalDateTime.of(2026, 12, 12, 10, 30) // a Saturday
+        val off = ReminderSettings()
+        assertEquals(null, ReminderSchedule.next(ReminderKind.WORKOUT, off, now))
+        val s = ReminderSettings(workout = true, water = true, weighIn = true, sleep = true)
+        assertEquals(now.withHour(18).withMinute(0), ReminderSchedule.next(ReminderKind.WORKOUT, s, now))
+        // Sleep at 09:00 has passed today, so tomorrow.
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 13, 9, 0), ReminderSchedule.next(ReminderKind.SLEEP, s, now))
+        // Water every 2 h from 09:00: next slot after 10:30 is 11:00; after 21:00 it rolls to tomorrow 09:00.
+        assertEquals(now.withHour(11).withMinute(0), ReminderSchedule.next(ReminderKind.WATER, s, now))
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 13, 9, 0), ReminderSchedule.next(ReminderKind.WATER, s, now.withHour(21).withMinute(0)))
+        // Weigh-in Mondays 08:00.
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 14, 8, 0), ReminderSchedule.next(ReminderKind.WEIGH_IN, s, now))
+        // Settings survive a round trip and bad text falls back to defaults.
+        assertEquals(s, ReminderSettings.decode(s.encode()))
+        assertEquals(ReminderSettings(), ReminderSettings.decode("not json"))
+        assertEquals("Every 1.5 h, 09:00–21:00", ReminderSchedule.waterText(s.copy(waterEveryMin = 90)))
     }
 }

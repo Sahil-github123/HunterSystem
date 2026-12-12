@@ -81,7 +81,12 @@ class ProfileViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun ProfileScreen(onOpenAbout: () -> Unit, onOpenRecap: () -> Unit, onDataReset: (hasProfile: Boolean) -> Unit) {
+fun ProfileScreen(
+    onOpenAbout: () -> Unit,
+    onOpenRecap: () -> Unit,
+    onOpenReminders: () -> Unit,
+    onDataReset: (hasProfile: Boolean) -> Unit,
+) {
     val vm = hunterViewModel { ProfileViewModel(it) }
     val sports by vm.sports.collectAsStateWithLifecycle()
     val counts by vm.libraryCount.collectAsStateWithLifecycle()
@@ -127,6 +132,12 @@ fun ProfileScreen(onOpenAbout: () -> Unit, onOpenRecap: () -> Unit, onDataReset:
         }
         item { SectionHeader("Data") }
         item { DataPanel(onReset = onDataReset) }
+        item { SectionHeader("Reminders") }
+        item {
+            OutlinedButton(onClick = onOpenReminders, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text("Workout, water, protein, sleep & weigh-in reminders")
+            }
+        }
         item { SectionHeader("About") }
         item {
             SystemPanel(title = "Hunter System v${BuildConfig.VERSION_NAME}", accent = HunterColors.MonarchViolet) {

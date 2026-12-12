@@ -1,13 +1,13 @@
 # Hunter System: project state
 
-_Last updated: end of Phase 7 (v1.1.0), 12 Dec 2026_
+_Last updated: end of Phase 8 (v1.2.0), 12 Dec 2026_
 
 Repo: github.com/Sahil-github123/HunterSystem (branch `main`).
 
 ## Decisions so far
 - **Stack:** Kotlin + Jetpack Compose (Material 3), single `app` module. minSdk 26 (Android 8.0), target/compile SDK 35.
 - **iOS path kept open:** all maths and rules live in `domain/` as plain Kotlin (no Android imports, kotlinx.serialization for JSON). Room also supports Kotlin Multiplatform, so a later move to Compose Multiplatform can reuse the logic.
-- **Storage:** Room (SQLite), one file `hunter.db`, schema version 4. Full detail for 12 months; older weeks are rolled up into `weekly_summary` rows on app start, and the detail rows are deleted.
+- **Storage:** Room (SQLite), one file `hunter.db`, schema version 5. Full detail for 12 months; older weeks are rolled up into `weekly_summary` rows on app start, and the detail rows are deleted.
 - **Backup:** no Google Sign-In. Android's built-in backup is on (`allowBackup=true`). Profile → Data: **Share backup** (share sheet), **Save to file** (system "Save as"), **Import backup** (checks the file, shows what's in it, asks before replacing everything), **Delete all data**.
 - **Privacy:** the app has **no INTERNET permission**.
 - **Training setup:** Gym / Home / Both picked at onboarding (default Both), editable in Profile.
@@ -38,6 +38,10 @@ Repo: github.com/Sahil-github123/HunterSystem (branch `main`).
 - **Progress & records (Phase 7):** rules in `domain/Progress.kt`. Weighted exercises chart the estimated 1-rep max (Epley: kg × (1 + reps/30), only sets of 12 reps or fewer); bodyweight exercises chart most reps in a set; holds the longest hold; cardio the longest session. A record only counts against earlier workouts, so the first time you do an exercise sets no record. All-time bests are kept in `exercise_record` so they survive the 12-month roll-up.
 - **Body weight (Phase 7):** one entry per day (logging again replaces it). The chart shows a 7-day average. The newest entry also becomes the profile weight used for calories and targets.
 - **Rest timer (Phase 7):** starts when you tick a set in a live workout. Defaults in `RestRules`: weighted 90 s (build muscle) / 60 s (other goals), bodyweight 60 / 45 s, holds 45 s, cardio none. ±15 s and Skip. Vibrates three times when it ends (alarm vibration on Android 13+, so it works on silent). App-wide, so it keeps running in the picker.
+- **Quest completion (Phase 8):** a finished workout remembers how many sets it held at finish (`workout_session.plannedSets`, ticked or not, routines excluded). A day's quest is cleared when one workout had every set ticked, or the day's ticked sets reach the biggest workout's total. Otherwise Today shows "Quest incomplete: X of Y sets" and the week strip shows ◐. Workouts from before v1.2.0 count as cleared.
+- **Tab bar (Phase 8):** tapping a tab always opens that tab's main page (inner screens like Progress or Calendar are closed).
+- **Hunter stats (Phase 8):** `domain/Stats.kt`. Six 0–100 scores for the last 28 days (at least 7 for a new user), drawn as a radar on the Rank tab with the previous 28 days as a dashed outline. STR 16 strength sets/week, STA 150 min cardio+sport/week, FLX 30 min warm-up/cool-down/stretch/week, DIS workout days vs weekly target, VIT share of days hitting protein/water/good sleep (only trackers that are on; hidden if all off), GRW 1.5 records/week. Grades S 90+, A 75+, B 60+, C 40+, D 20+, E. Separate from XP.
+- **Reminders (Phase 8):** `domain/Reminders.kt` (settings + next-time maths) and `reminders/` (alarms, notifications, receivers). Settings live in `meta` under key `reminders` as JSON, so backups carry them. All off by default. Workout (on TRAIN/SPORT days if not trained, default 18:00), water (every 2 h 09:00–21:00 until target), protein (20:00 if short), log sleep (09:00 if not logged), weigh-in (Mondays 08:00 if not logged). Inexact alarms (`setAndAllowWhileIdle`), so no exact-alarm permission; may arrive a few minutes late. Re-booked on app start, settings change, reboot, update and clock change. Needs POST_NOTIFICATIONS on Android 13+.
 - **Sleep rating:** duration 7–9 h good, 6–7 / 9–10 h fair, else poor; timing by sleep midpoint (00:00–05:00 good). The timing window is an app rule of thumb. A night is filed under the day you woke up.
 
 ## Library versions
@@ -57,16 +61,18 @@ HunterSystem/
     MainActivity.kt
     domain/                            pure Kotlin: models, calories, routines, trackers, retention
       Exercise.kt Profile.kt Workout.kt Methods.kt CalorieCalculator.kt Routines.kt ExerciseLibrary.kt
-      Trackers.kt (foods, targets, sleep rules)  Retention.kt (weekly roll-up)  Recommender.kt (plan rules)  HunterRank.kt (XP, ranks, rivals, badges)  Recap.kt  Progress.kt (records, e1RM, rest, weight trend)
+      Trackers.kt (foods, targets, sleep rules)  Retention.kt (weekly roll-up)  Recommender.kt (plan rules)  HunterRank.kt (XP, ranks, rivals, badges)  Recap.kt  Progress.kt (records, e1RM, rest, weight trend)  Quest.kt  Stats.kt (radar)  Reminders.kt
     data/                              Room database + repositories
-      Entities.kt Daos.kt HunterDatabase.kt Repositories.kt TrackerRepository.kt DataRepository.kt PlanRepository.kt RankRepository.kt RecapRepository.kt ProgressRepository.kt
+      Entities.kt Daos.kt HunterDatabase.kt Repositories.kt TrackerRepository.kt DataRepository.kt PlanRepository.kt RankRepository.kt RecapRepository.kt ProgressRepository.kt StatsRepository.kt
+    reminders/                         alarms + notifications (Reminders.kt, ReminderReceiver.kt)
+    RestTimer.kt                       app-wide rest countdown + vibration
     ui/
-      theme/ components/ nav/ onboarding/ today/ train/ profile/ calendar/ trackers/ rank/ recap/ about/ progress/
-  app/src/test/.../DomainTest.kt       27 unit tests for the maths, routines, trackers, roll-up, recommender, Hunter Rank, Recap and progress
+      theme/ components/ nav/ onboarding/ today/ train/ profile/ calendar/ trackers/ rank/ recap/ about/ progress/ reminders/
+  app/src/test/.../DomainTest.kt       30 unit tests for the maths, routines, trackers, roll-up, recommender, Hunter Rank, Recap, progress, quests, stats and reminders
   docs/PROJECT_STATE.md                this file
 ```
 
-## Data model (Room, version 4)
+## Data model (Room, version 5)
 - `profile` (single row): body, goal, frequency, setup, sports, tracker toggles, protein/water target overrides (0 = automatic)
 - `baseline`: exerciseId → reps / hold seconds / kg
 - `workout_session`: start/end, ACTIVE/DONE, body weight snapshot, warm-up state, kcal, volume, epochDay
@@ -76,7 +82,8 @@ HunterSystem/
 - `weekly_summary`: per Monday-week totals kept after 12 months (workouts, days, kcal, volume, reps, cardio time, km, per-exercise counts as JSON, protein/water/sleep totals and good nights). This is what Recap will read for older periods.
 - `custom_rival`, `meta` (key/value: rank clock start, last-seen rank and rivals), `weekly_summary.xp`.
 - `body_weight` (one row per day: kg, logged time), `exercise_record` (all-time bests per exercise: heaviest kg, e1RM, most reps, longest hold/time/distance).
-- Migrations v1 → v2 → v3 → v4 keep all existing data.
+- `workout_session.plannedSets` (v5): sets the workout held at finish, for quest completion.
+- Migrations v1 → v2 → v3 → v4 → v5 keep all existing data.
 
 ## What works
 - **Phase 1:** onboarding; Today (kcal, weekly sessions vs target, streak); workout logging with warm-up card, multi-select picker, smart pre-fill, steppers, live kcal, finish summary with matched cool-down; library with search, favourites, frequently done, custom exercises; history; profile.
@@ -84,12 +91,14 @@ HunterSystem/
 - **Phase 3:** Today's quest card with the week strip (✓ done, ● planned, ★ sport, – rest), today's exercises with sets/reps/kg and the reason for each, time and kcal estimate, one-tap start that pre-fills the workout, rest-day reason with "Train anyway", Gym/Home switch, "How your plan works" info.
 - **Phase 4:** Rank tab (status panel with rank, title, XP bar, weekly XP, pace, week streak; leaderboard with catch-up estimates; custom rivals; 14 badges; gallery avatar; "How scoring works"); system messages for rank-ups and overtakes.
 - **Phase 5:** About & Methods page (calories, protein, water, sleep, plan, Hunter Rank, disclaimers, privacy, version and licences); Recap with three periods; live rival XP; photos for you and rivals; drawn emblems, badges and medals.
+- **Phase 8 / v1.2.0:** quest only "complete" when every set is ticked (else "Quest incomplete: X of Y sets", ◐ in the week strip); tab taps return to the tab's main page; Hunter stats radar on Rank; Profile → Reminders (5 reminders, test notification, notification-permission prompt); About & Methods gains stats and records/rest sections.
 - **Phase 7 / v1.1.0:** Train → "Progress, records & body weight": body-weight log with a 7-day average chart and 30-day change; every exercise you've done with a tap-to-inspect trend chart, all-time records and full history; "New record" panel on the workout summary; rest timer between sets with ±15 s, Skip and vibration.
 - **Phase 6 / v1.0.0:** release signing; "Restore from a backup file" on the first onboarding screen; debug build named "Hunter (debug)"; backups include rank settings; Hunter class shown on Rank; tab bar on every screen except onboarding and the workout editor; recent workouts removed from Today (they're in Train).
 
 ## Roadmap
 - **Phase 6 (done):** signed release build (keystore.properties, R8 shrinking), install/update/share guide in `docs/RELEASE.md`.
 - **Phase 7 (done):** progress charts, body-weight log, personal-record alerts, rest timer.
+- **Phase 8 (done):** stats radar, reminders, quest-completion and tab fixes.
 - **Ideas for later:** light theme, more foods/exercises, home-screen widget, reminders (would need notification permission).
 
 ## How it's verified

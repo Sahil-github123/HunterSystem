@@ -44,6 +44,7 @@ import app.huntersystem.ui.progress.ProgressScreen
 import app.huntersystem.ui.rank.RankScreen
 import app.huntersystem.ui.about.AboutScreen
 import app.huntersystem.ui.recap.RecapScreen
+import app.huntersystem.ui.reminders.RemindersScreen
 import app.huntersystem.ui.today.TodayScreen
 import app.huntersystem.ui.trackers.FoodScreen
 import app.huntersystem.ui.train.ExercisePickerScreen
@@ -71,6 +72,7 @@ object Routes {
     const val DAY = "day/{day}"
     const val FOOD = "food/{day}"
     const val PROGRESS = "progress"
+    const val REMINDERS = "reminders"
     const val EXERCISE_PROGRESS = "progress/{id}"
 
     /** [sessionId] -1 = the live workout. */
@@ -171,10 +173,12 @@ fun HunterRoot() {
             composable(Routes.RANK) { RankScreen(onOpenRecap = { nav.navigate(Routes.RECAP) { launchSingleTop = true } }) }
             composable(Routes.ABOUT) { AboutScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.RECAP) { RecapScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.REMINDERS) { RemindersScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.PROFILE) {
                 ProfileScreen(
                     onOpenAbout = { nav.navigate(Routes.ABOUT) { launchSingleTop = true } },
                     onOpenRecap = { nav.navigate(Routes.RECAP) { launchSingleTop = true } },
+                    onOpenReminders = { nav.navigate(Routes.REMINDERS) { launchSingleTop = true } },
                     onDataReset = { hasProfile ->
                         // Start over from a clean back stack so no screen keeps showing replaced data.
                         nav.navigate(if (hasProfile) Routes.TODAY else Routes.ONBOARDING) {
@@ -252,11 +256,17 @@ fun HunterRoot() {
     }
 }
 
+/**
+ * Tapping a tab always lands on that tab's main page: any inner screens (Progress, Calendar, a summary...)
+ * are closed first. Today stays the root, so tabs never pile up on the back stack.
+ */
 private fun NavHostController.switchTab(route: String) {
+    if (route == Routes.TODAY) {
+        if (!popBackStack(Routes.TODAY, inclusive = false)) navigate(Routes.TODAY) { launchSingleTop = true }
+        return
+    }
     navigate(route) {
-        // Today is always the root once onboarding is done, so tabs never pile up on the back stack.
-        popUpTo(Routes.TODAY) { saveState = true }
+        popUpTo(Routes.TODAY)
         launchSingleTop = true
-        restoreState = true
     }
 }

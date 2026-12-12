@@ -141,6 +141,27 @@ abstract class WorkoutDao {
     )
     abstract fun observeDayExercises(fromDay: Long): Flow<List<DayExercise>>
 
+    /** Planned vs ticked sets of each finished workout since [fromDay] (routines excluded). */
+    @Query(
+        """
+        SELECT s.epochDay AS epochDay, s.plannedSets AS plannedSets,
+            (SELECT COUNT(*) FROM exercise_set es JOIN session_exercise se ON se.id = es.sessionExerciseId
+             WHERE se.sessionId = s.id AND es.done = 1 AND se.exerciseId NOT LIKE 'routine%') AS doneSets
+        FROM workout_session s
+        WHERE s.status = 'DONE' AND s.epochDay >= :fromDay
+        """
+    )
+    abstract fun observeSessionSets(fromDay: Long): Flow<List<SessionSetsRow>>
+
+    /** Every set in a workout, ticked or not, routines excluded. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM exercise_set es JOIN session_exercise se ON se.id = es.sessionExerciseId
+        WHERE se.sessionId = :sessionId AND se.exerciseId NOT LIKE 'routine%'
+        """
+    )
+    abstract suspend fun countAllSets(sessionId: Long): Int
+
     // ---- Recap
     @Query("SELECT * FROM workout_session WHERE status = 'DONE' AND epochDay BETWEEN :from AND :to")
     abstract suspend fun finishedBetween(from: Long, to: Long): List<SessionEntity>
@@ -457,6 +478,20 @@ interface RankDao {
 
 @Dao
 interface ProgressDao {
+    /** Every ticked set from every finished workout, oldest first: feeds the Hunter stats. */
+    @Query(
+        """
+        SELECT se.exerciseId AS exerciseId, s.id AS sessionId, s.epochDay AS epochDay, s.startedAt AS startedAt,
+            es.reps AS reps, es.weightKg AS weightKg, es.durationSec AS durationSec, es.distanceKm AS distanceKm
+        FROM exercise_set es
+        JOIN session_exercise se ON se.id = es.sessionExerciseId
+        JOIN workout_session s ON s.id = se.sessionId
+        WHERE s.status = 'DONE' AND es.done = 1
+        ORDER BY s.startedAt, es.position
+        """
+    )
+    fun observeAllDoneSets(): Flow<List<DoneSetRow>>
+
     /** Every done set of one exercise from finished workouts, oldest first. */
     @Query(
         """

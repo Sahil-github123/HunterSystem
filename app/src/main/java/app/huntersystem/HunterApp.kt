@@ -11,6 +11,8 @@ import app.huntersystem.data.ProgressRepository
 import app.huntersystem.data.RankRepository
 import app.huntersystem.data.RecapRepository
 import app.huntersystem.data.ProfileRepository
+import app.huntersystem.data.StatsRepository
+import app.huntersystem.reminders.Reminders
 import app.huntersystem.data.TrackerRepository
 import app.huntersystem.data.WorkoutRepository
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +31,9 @@ class HunterApp : Application() {
         container = AppContainer(this)
         // Roll detail older than 12 months into weekly summaries. Cheap when there is nothing to do.
         appScope.launch { runCatching { container.data.rollUpOld() } }
+        // Keep reminder alarms in step with their settings (also after a restore or "delete all data").
+        container.reminders.createChannel()
+        appScope.launch { container.reminders.settings.collect { runCatching { container.reminders.scheduleAll(it) } } }
     }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -47,6 +52,8 @@ class AppContainer(context: Context) {
     val ranks = RankRepository(context, db.rankDao(), db.trackerDao(), trackers)
     val progress = ProgressRepository(db.progressDao(), db.profileDao(), exercises)
     val restTimer = RestTimer(context)
+    val reminders = Reminders(context, db.rankDao(), profiles, plans, workouts, trackers, db.progressDao())
+    val stats = StatsRepository(db.progressDao(), db.trackerDao(), db.rankDao(), exercises, trackers)
     val recaps = RecapRepository(db.workoutDao(), db.trackerDao(), db.rankDao(), db.maintenanceDao(), exercises, trackers)
 
     /** Per-day markers for the calendar: workouts plus any tracker entries. */

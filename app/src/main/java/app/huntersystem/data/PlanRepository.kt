@@ -6,6 +6,9 @@ import app.huntersystem.domain.ExerciseLibrary
 import app.huntersystem.domain.Goal
 import app.huntersystem.domain.PlanRules
 import app.huntersystem.domain.PlannedSession
+import app.huntersystem.domain.Quest
+import app.huntersystem.domain.QuestProgress
+import app.huntersystem.domain.SessionSets
 import app.huntersystem.domain.Recommender
 import app.huntersystem.domain.Retention
 import app.huntersystem.domain.Scheduler
@@ -29,6 +32,8 @@ data class TodayPlan(
     /** True when the profile says "Both", so the card offers a Gym / Home switch. */
     val venueChoosable: Boolean,
     val goal: Goal,
+    /** Quest results for this week's days that had a finished workout. */
+    val quests: Map<Long, QuestProgress> = emptyMap(),
 )
 
 class PlanRepository(
@@ -43,10 +48,15 @@ class PlanRepository(
     private val history: Flow<List<DayExercise>> =
         dao.observeDayExercises(WorkoutRepository.today() - PlanRules.PREFER_RECENT_DAYS)
 
+    private val quests: Flow<Map<Long, QuestProgress>> =
+        dao.observeSessionSets(Retention.weekStart(WorkoutRepository.today()))
+            .map { rows -> Quest.byDay(rows.map { it.epochDay to SessionSets(it.plannedSets, it.doneSets) }) }
+
     val today: Flow<TodayPlan?> = combine(
         profiles.profile, profiles.baselines, exercises.library, history, venueChoice,
     ) { profile, baselines, lib, hist, choice -> Inputs(profile ?: return@combine null, baselines, lib, hist, choice) }
         .map { it?.let { input -> compute(input) } }
+        .combine(quests) { plan, q -> plan?.copy(quests = q) }
 
     private data class Inputs(
         val profile: app.huntersystem.domain.Profile,

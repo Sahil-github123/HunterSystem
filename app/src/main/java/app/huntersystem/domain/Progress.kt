@@ -93,6 +93,14 @@ object Progress {
         }
     }
 
+    fun methodText(): String = buildString {
+        appendLine("Weighted lifts are charted by estimated 1-rep max, using Epley's formula: weight × (1 + reps ÷ 30). Sets over $E1RM_MAX_REPS reps are left out because the estimate gets unreliable.")
+        appendLine()
+        appendLine("A workout sets a record when it beats every earlier workout of that exercise: estimated 1-rep max, heaviest weight or most reps for weighted lifts; most reps for bodyweight; longest hold; longest time or distance for cardio. The first time you do an exercise sets no record. All-time bests are kept when old workouts are rolled up after 12 months.")
+        appendLine()
+        append("Rest timer after a ticked set: weighted ${RestRules.seconds(TrackingMode.WEIGHT_REPS, Goal.BUILD_MUSCLE)} s when building muscle (${RestRules.seconds(TrackingMode.WEIGHT_REPS, Goal.LOSE_WEIGHT)} s otherwise), bodyweight ${RestRules.seconds(TrackingMode.REPS, Goal.BUILD_MUSCLE)} / ${RestRules.seconds(TrackingMode.REPS, Goal.LOSE_WEIGHT)} s, holds ${RestRules.seconds(TrackingMode.HOLD, Goal.BUILD_MUSCLE)} s, none for cardio. Adjust by ${RestRules.STEP_SEC} s or skip.")
+    }
+
     /** The main chart metric: e1RM for weighted, reps for bodyweight, seconds for holds, km or minutes for cardio. */
     fun chartKind(mode: TrackingMode, history: List<SetHistory>): RecordKind = when (mode) {
         TrackingMode.WEIGHT_REPS -> if (history.any { e1rm(it.set.weightKg, it.set.reps) > 0 }) RecordKind.E1RM else RecordKind.HEAVIEST
