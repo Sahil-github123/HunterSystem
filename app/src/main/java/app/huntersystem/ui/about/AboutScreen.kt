@@ -106,6 +106,7 @@ fun AboutScreen(onBack: () -> Unit) {
                     ScoreRules.methodText(p?.sessionsPerWeekTarget ?: 4, TrackerFlags(p?.trackProtein ?: true, p?.trackWater ?: true, p?.trackSleep ?: true)),
                 )
             }
+            item { Expand("System challenges", app.huntersystem.domain.Challenges.methodText()) }
             item { Expand("Hunter stats (radar)", app.huntersystem.domain.HunterStats.methodText(p?.sessionsPerWeekTarget ?: 4)) }
             item { Expand("Personal records and rest timer", app.huntersystem.domain.Progress.methodText()) }
             item { SectionHeader("Disclaimers") }

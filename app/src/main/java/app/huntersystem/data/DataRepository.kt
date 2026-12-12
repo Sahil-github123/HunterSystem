@@ -1,6 +1,10 @@
 package app.huntersystem.data
 
 import app.huntersystem.domain.Bests
+import app.huntersystem.domain.ChallengeSetup
+import app.huntersystem.domain.DayActivity
+import app.huntersystem.domain.DayExerciseSets
+import app.huntersystem.domain.HunterStats
 import app.huntersystem.domain.DayFacts
 import app.huntersystem.domain.Progress
 import app.huntersystem.domain.Retention
@@ -173,7 +177,14 @@ class DataRepository(
         val sleepByDay: Map<Long, SleepResult> = sleep.groupBy { it.epochDay }
             .mapValues { (_, v) -> v.maxBy { it.loggedAt }.let { SleepRules.rate(it.bedMin, it.wakeMin) } }
 
-        val xpByWeek = archiveXp(sessions, protein, waterByDay, sleepByDay)
+        val dayOf = sessions.associate { it.id to it.epochDay }
+        val activityRows = itemsBySession.values.flatten().mapNotNull { w ->
+            val done = w.sets.filter { it.done }
+            val day = dayOf[w.item.sessionId] ?: return@mapNotNull null
+            if (done.isEmpty()) null else DayExerciseSets(day, w.item.exerciseId, done.size, done.sumOf { it.durationSec })
+        }
+        val activity = HunterStats.activityByDay(activityRows) { lib[it] }
+        val xpByWeek = archiveXp(sessions, protein, waterByDay, sleepByDay, activity)
         val fresh = Retention.summarize(facts, protein, waterByDay, sleepByDay).map { it.copy(xp = xpByWeek[it.weekStart] ?: 0) }
         // A week can already have a summary if an old day was edited after an earlier roll-up: add to it.
         val existing = dao.summariesFor(fresh.map { it.weekStart }).associateBy { it.weekStart }
@@ -193,19 +204,25 @@ class DataRepository(
         protein: Map<Long, Double>,
         water: Map<Long, Int>,
         sleep: Map<Long, SleepResult>,
+        activity: Map<Long, DayActivity>,
     ): Map<Long, Int> {
         val pe = profileDao.get() ?: return emptyMap()
         val p = ProfileRepository.toDomain(pe)
         val on = TrackerFlags(p.trackProtein, p.trackWater, p.trackSleep)
         val byDay = sessions.groupBy { it.epochDay }
-        val days = (byDay.keys + protein.keys + water.keys + sleep.keys).map { d ->
-            DayFacts(d, byDay[d]?.size ?: 0, byDay[d]?.sumOf { it.kcal } ?: 0.0, protein[d] ?: 0.0, water[d] ?: 0, sleep[d]?.overall)
+        val days = (byDay.keys + protein.keys + water.keys + sleep.keys + activity.keys).map { d ->
+            val a = activity[d]
+            DayFacts(
+                d, byDay[d]?.size ?: 0, byDay[d]?.sumOf { it.kcal } ?: 0.0, protein[d] ?: 0.0, water[d] ?: 0, sleep[d]?.overall,
+                strengthSets = a?.strengthSets ?: 0, cardioMin = a?.cardioMin ?: 0, mobilityMin = a?.mobilityMin ?: 0,
+            )
         }
+        val proteinTarget = Targets.proteinG(p, pe.proteinTargetG)
+        val waterTarget = { worked: Boolean -> Targets.waterMl(p, worked, pe.waterTargetMl) }
         return days.groupBy { Retention.weekStart(it.epochDay) }.mapValues { (week, list) ->
             Scoring.score(
-                list, week + 6, on, p.sessionsPerWeekTarget,
-                Targets.proteinG(p, pe.proteinTargetG),
-                { worked -> Targets.waterMl(p, worked, pe.waterTargetMl) },
+                list, week + 6, on, p.sessionsPerWeekTarget, proteinTarget, waterTarget,
+                challenges = ChallengeSetup(on, p.goal, proteinTarget, waterTarget),
             ).total
         }
     }

@@ -324,6 +324,7 @@ class WorkoutRepository(
             val last = dao.lastDoneSets(id).map { it.toRow().log }
             val sets = Progression.next(ex, goal, last, baselines[id]).sets
             sets.forEachIndexed { i, set -> dao.insertSet(set.copy(done = startDone).toEntity(itemId, i)) }
+            if (startDone) madeUp(sessionId, itemId, sets.size)
         }
         refreshTotals(sessionId)
     }
@@ -355,12 +356,20 @@ class WorkoutRepository(
         val next = (last?.copy(id = 0) ?: SetEntity(sessionExerciseId = itemId, position = 0, reps = 10))
             .copy(position = (last?.position ?: -1) + 1, sessionExerciseId = itemId, done = startDone)
         dao.insertSet(next)
+        if (startDone) madeUp(sessionId, itemId, 1)
         refreshTotals(sessionId)
     }
 
     suspend fun updateSet(sessionId: Long, itemId: Long, row: SetRow) {
         dao.updateSet(row.log.toEntity(itemId, row.position, row.id))
         refreshTotals(sessionId)
+    }
+
+    /** Sets added to a finished workout make up for ones left undone, so the day's quest can still be cleared. */
+    private suspend fun madeUp(sessionId: Long, itemId: Long, count: Int) {
+        val s = dao.getSession(sessionId) ?: return
+        if (s.missedSets <= 0 || dao.isRoutineItem(itemId)) return
+        dao.updateSession(s.copy(missedSets = (s.missedSets - count).coerceAtLeast(0)))
     }
 
     suspend fun deleteSet(sessionId: Long, setId: Long) {
@@ -396,12 +405,9 @@ class WorkoutRepository(
      * still records the real length. Calories don't depend on it (they come from the sets).
      */
     suspend fun finish(sessionId: Long, minutes: Int? = null): Long? {
-        // Count the sets before unticked ones are dropped, so the quest knows what was left undone.
-        // Editing a workout later never lowers the count, so re-saving a half-done workout keeps it half-done.
-        val planned = dao.countAllSets(sessionId)
-        dao.getSession(sessionId)?.let { s ->
-            if (planned > s.plannedSets) dao.updateSession(s.copy(plannedSets = planned))
-        }
+        // Remember how many sets are being dropped as unticked, so the quest knows what was left undone.
+        val undone = dao.countAllSets(sessionId) - dao.countDoneSets(sessionId)
+        if (undone > 0) dao.getSession(sessionId)?.let { s -> dao.updateSession(s.copy(missedSets = s.missedSets + undone)) }
         dao.deleteUndoneSets(sessionId)
         dao.deleteEmptyItems(sessionId)
         val s = dao.getSession(sessionId) ?: return null

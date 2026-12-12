@@ -109,7 +109,8 @@ class RankViewModel(private val c: AppContainer) : ViewModel() {
 
 fun hexColor(hex: String): Color = runCatching { Color(("FF" + hex.removePrefix("#")).toLong(16)) }.getOrDefault(Color.Gray)
 
-fun rankColor(r: RankInfo): Color = Color(r.tier.color)
+/** Rank colours are bright for the dark theme; on the light theme they're darkened so text stays readable. */
+fun rankColor(r: RankInfo): Color = Color(r.tier.color).let { if (HunterColors.light) androidx.compose.ui.graphics.lerp(it, Color.Black, 0.35f) else it }
 
 @Composable
 fun RankScreen(onOpenRecap: () -> Unit) {

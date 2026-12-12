@@ -61,6 +61,9 @@ object ScoreRules {
             Each week (Monday to Sunday)
             • Meet your target ($target sessions): +$WEEK_TARGET_XP XP, times the number of weeks in a row you've met it (up to ×$WEEK_STREAK_MAX).
 
+            System challenges (on the Today screen)
+            • One daily challenge (+${Challenges.DAILY_XP} XP) and one weekly challenge (+${Challenges.WEEKLY_XP} XP). Added automatically when your logs show it's done.
+
             Ranks (total XP; E to S each have three levels, I to III)
             $tiers
 
@@ -81,6 +84,10 @@ data class DayFacts(
     val proteinG: Double = 0.0,
     val waterMl: Int = 0,
     val sleep: Rating? = null,
+    /** For System challenges: ticked strength sets, cardio/sport minutes and warm-up/stretch minutes that day. */
+    val strengthSets: Int = 0,
+    val cardioMin: Int = 0,
+    val mobilityMin: Int = 0,
 )
 
 data class ScoreBreakdown(
@@ -89,6 +96,8 @@ data class ScoreBreakdown(
     val trackerXp: Int,
     val weekXp: Int,
     val archivedXp: Int,
+    /** XP from completed daily and weekly System challenges. */
+    val challengeXp: Int = 0,
     val thisWeekXp: Int,
     val todayXp: Int,
     /** XP per week over the last [ScoreRules.PACE_DAYS] days. */
@@ -111,14 +120,19 @@ object Scoring {
         proteinTarget: Int,
         waterTarget: (workedOut: Boolean) -> Int,
         archivedXp: Int = 0,
+        /** Pass to include System challenge XP. */
+        challenges: ChallengeSetup? = null,
     ): ScoreBreakdown {
+        val (dailyChallenge, weeklyChallenge) = challenges?.let { Challenges.xp(days, today, it) } ?: (emptyMap<Long, Int>() to emptyMap())
         val dayXp = days.associate { f ->
             val w = ScoreRules.workoutXp(f.workouts, f.kcal)
-            val t = ScoreRules.trackerXp(f, on, proteinTarget, waterTarget(f.workouts > 0))
+            // Daily challenge XP rides with tracker XP for the day's totals; it's reported separately below.
+            val t = ScoreRules.trackerXp(f, on, proteinTarget, waterTarget(f.workouts > 0)) + (dailyChallenge[f.epochDay] ?: 0)
             f.epochDay to (w to t)
         }
+        val challengeXp = dailyChallenge.values.sum() + weeklyChallenge.values.sum()
         val workoutXp = dayXp.values.sumOf { it.first }
-        val trackerXp = dayXp.values.sumOf { it.second }
+        val trackerXp = dayXp.values.sumOf { it.second } - dailyChallenge.values.sum()
 
         // Weekly bonus, oldest week first, so the streak multiplier builds up.
         val weeks = days.filter { it.workouts > 0 }.groupBy { Retention.weekStart(it.epochDay) }.mapValues { it.value.size }
@@ -144,17 +158,20 @@ object Scoring {
                 w += 7
             }
         }
-        val thisWeekXp = dayXp.filterKeys { it >= thisWeek && it <= today }.values.sumOf { it.first + it.second } + thisWeekBonus
+        val thisWeekXp = dayXp.filterKeys { it >= thisWeek && it <= today }.values.sumOf { it.first + it.second } + thisWeekBonus +
+            (weeklyChallenge[thisWeek] ?: 0)
         val paceFrom = today - ScoreRules.PACE_DAYS + 1
         val recent = dayXp.filterKeys { it in paceFrom..today }.values.sumOf { it.first + it.second }
-        val recentBonus = weeks.keys.filter { it + 6 >= paceFrom && (weeks[it] ?: 0) >= weeklyTarget }.size * ScoreRules.WEEK_TARGET_XP
+        val recentBonus = weeks.keys.filter { it + 6 >= paceFrom && (weeks[it] ?: 0) >= weeklyTarget }.size * ScoreRules.WEEK_TARGET_XP +
+            weeklyChallenge.filterKeys { it + 6 >= paceFrom }.values.sum()
         val pace = ((recent + recentBonus) * 7.0 / ScoreRules.PACE_DAYS).roundToInt()
         return ScoreBreakdown(
-            total = workoutXp + trackerXp + weekXp + archivedXp,
+            total = workoutXp + trackerXp + weekXp + archivedXp + challengeXp,
             workoutXp = workoutXp,
             trackerXp = trackerXp,
             weekXp = weekXp,
             archivedXp = archivedXp,
+            challengeXp = challengeXp,
             thisWeekXp = thisWeekXp,
             todayXp = dayXp[today]?.let { it.first + it.second } ?: 0,
             pacePerWeek = pace,

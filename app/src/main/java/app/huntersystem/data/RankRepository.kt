@@ -7,6 +7,13 @@ import android.net.Uri
 import app.huntersystem.domain.Badge
 import app.huntersystem.domain.BadgeStats
 import app.huntersystem.domain.Badges
+import app.huntersystem.domain.ChallengeSetup
+import app.huntersystem.domain.ChallengeStatus
+import app.huntersystem.domain.Challenges
+import app.huntersystem.domain.DayActivity
+import app.huntersystem.domain.DayExerciseSets
+import app.huntersystem.domain.HunterStats
+import app.huntersystem.domain.Retention
 import app.huntersystem.domain.DayFacts
 import app.huntersystem.domain.Profile
 import app.huntersystem.domain.RankInfo
@@ -60,6 +67,9 @@ data class RankState(
     val events: List<SystemEvent>,
     val flags: TrackerFlags,
     val photoVersion: Int,
+    /** Today's daily and this week's weekly System challenge. */
+    val daily: ChallengeStatus,
+    val weekly: ChallengeStatus,
 )
 
 class RankRepository(
@@ -67,6 +77,7 @@ class RankRepository(
     private val dao: RankDao,
     private val trackerDao: TrackerDao,
     private val trackers: TrackerRepository,
+    private val exercises: ExerciseRepository,
 ) {
     private val avatarFile = File(context.filesDir, "avatar.jpg")
     private val avatarVersion = MutableStateFlow(if (avatarFile.exists()) 1 else 0)
@@ -85,11 +96,25 @@ class RankRepository(
 
     private val rivals: Flow<List<Rival>> = combine(flow { emit(builtInRivals()) }, customRivals) { a, b -> a + b }
 
-    private data class Logs(val workouts: List<DayWorkouts>, val protein: List<DayAmount>, val water: List<DayAmount>, val sleep: List<SleepLogEntity>, val archived: Int)
+    private data class Logs(
+        val workouts: List<DayWorkouts>,
+        val protein: List<DayAmount>,
+        val water: List<DayAmount>,
+        val sleep: List<SleepLogEntity>,
+        val archived: Int,
+        val activity: Map<Long, DayActivity> = emptyMap(),
+    )
+
+    private val activity: Flow<Map<Long, DayActivity>> = combine(dao.observeDayExerciseSets(), exercises.library) { rows, lib ->
+        HunterStats.activityByDay(rows.map { DayExerciseSets(it.epochDay, it.exerciseId, it.sets, it.seconds) }) { lib[it] }
+    }
 
     private val logs: Flow<Logs> = combine(
-        dao.observeWorkoutsByDay(), trackerDao.observeProteinByDay(), trackerDao.observeWaterByDay(), dao.observeAllSleep(), dao.observeArchivedXp(),
-    ) { w, p, wa, s, a -> Logs(w, p, wa, s, a) }
+        combine(
+            dao.observeWorkoutsByDay(), trackerDao.observeProteinByDay(), trackerDao.observeWaterByDay(), dao.observeAllSleep(), dao.observeArchivedXp(),
+        ) { w, p, wa, s, a -> Logs(w, p, wa, s, a) },
+        activity,
+    ) { l, a -> l.copy(activity = a) }
 
     private data class Setup(val targets: TargetSettings, val startedAt: Long, val meta: Map<String, String>, val avatar: Int)
 
@@ -119,10 +144,19 @@ class RankRepository(
         val pr = l.protein.associate { it.epochDay to it.amount }
         val wa = l.water.associate { it.epochDay to it.amount.toInt() }
         val sl = l.sleep.groupBy { it.epochDay }.mapValues { (_, v) -> v.last().let { SleepRules.rate(it.bedMin, it.wakeMin).overall } }
-        val days = (w.keys + pr.keys + wa.keys + sl.keys).map { d ->
-            DayFacts(d, w[d]?.workouts ?: 0, w[d]?.kcal ?: 0.0, pr[d] ?: 0.0, wa[d] ?: 0, sl[d])
+        val act = l.activity
+        val days = (w.keys + pr.keys + wa.keys + sl.keys + act.keys).map { d ->
+            val a = act[d]
+            DayFacts(
+                d, w[d]?.workouts ?: 0, w[d]?.kcal ?: 0.0, pr[d] ?: 0.0, wa[d] ?: 0, sl[d],
+                strengthSets = a?.strengthSets ?: 0, cardioMin = a?.cardioMin ?: 0, mobilityMin = a?.mobilityMin ?: 0,
+            )
         }
-        val score = Scoring.score(days, today, flags, p.sessionsPerWeekTarget, proteinTarget, waterTarget, l.archived)
+        val challengeSetup = ChallengeSetup(flags, p.goal, proteinTarget, waterTarget)
+        val score = Scoring.score(days, today, flags, p.sessionsPerWeekTarget, proteinTarget, waterTarget, l.archived, challengeSetup)
+        val monday = Retention.weekStart(today)
+        val daily = Challenges.dailyStatus(days.firstOrNull { it.epochDay == today }, today, challengeSetup)
+        val weekly = Challenges.weeklyStatus(days.filter { it.epochDay in monday..today }, monday, challengeSetup)
         val me = Ranks.of(score.total)
 
         // Rivals run from when you started (first opened Hunter Rank, or the start of your first logged day if earlier).
@@ -159,7 +193,7 @@ class RankRepository(
                 on = flags,
             )
         )
-        return RankState(p, me, score, board, badges, events(s.meta, me, ahead, roster), flags, s.avatar)
+        return RankState(p, me, score, board, badges, events(s.meta, me, ahead, roster), flags, s.avatar, daily, weekly)
     }
 
     /** Compares with what you last saw. Nothing is announced until a first "seen" snapshot exists. */

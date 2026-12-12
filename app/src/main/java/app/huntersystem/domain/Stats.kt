@@ -59,16 +59,40 @@ data class StatSheet(val current: List<StatScore>, val previous: List<StatScore>
     fun previousOf(kind: StatKind): Int? = previous?.firstOrNull { it.kind == kind }?.score
 }
 
-object HunterStats {
-    private enum class Bucket { STRENGTH, CARDIO, MOBILITY }
+/** Ticked sets of one exercise on one day, and their total seconds. */
+data class DayExerciseSets(val epochDay: Long, val exerciseId: String, val sets: Int, val seconds: Int)
 
-    private fun bucket(id: String, ex: Exercise?): Bucket? = when {
+/** A day's training split the way the stats and challenges see it. */
+data class DayActivity(val strengthSets: Int, val cardioMin: Int, val mobilityMin: Int)
+
+object HunterStats {
+    enum class Bucket { STRENGTH, CARDIO, MOBILITY }
+
+    /** Warm-up/cool-down routines and stretches are mobility, timed cardio and sport are cardio, everything else is strength. */
+    fun bucket(id: String, ex: Exercise?): Bucket? = when {
         id.startsWith("routine") -> Bucket.MOBILITY
         ex == null -> null
         ex.section == Section.WARMUP_STRETCH -> Bucket.MOBILITY
         ex.mode == TrackingMode.DURATION || ex.mode == TrackingMode.DURATION_DISTANCE -> Bucket.CARDIO
         else -> Bucket.STRENGTH
     }
+
+    /** Per-day strength sets, cardio minutes and mobility minutes. */
+    fun activityByDay(rows: List<DayExerciseSets>, lib: (String) -> Exercise?): Map<Long, DayActivity> =
+        rows.groupBy { it.epochDay }.mapValues { (_, list) ->
+            var strength = 0
+            var cardioSec = 0
+            var mobilitySec = 0
+            list.forEach { r ->
+                when (bucket(r.exerciseId, lib(r.exerciseId))) {
+                    Bucket.STRENGTH -> strength += r.sets
+                    Bucket.CARDIO -> cardioSec += r.seconds
+                    Bucket.MOBILITY -> mobilitySec += if (r.seconds > 0) r.seconds else r.sets * StatRules.STRETCH_SEC_PER_REP_SET
+                    null -> Unit
+                }
+            }
+            DayActivity(strength, cardioSec / 60, mobilitySec / 60)
+        }
 
     /** The days a stats period covers: up to 28 ending [end], never before your first log, judged on at least 7 days. */
     data class Window(val range: LongRange, val days: Int)

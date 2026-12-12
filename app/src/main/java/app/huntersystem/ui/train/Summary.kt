@@ -154,7 +154,13 @@ fun SummaryScreen(sessionId: Long, justFinished: Boolean, onClose: () -> Unit, o
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                SystemPanel(title = if (justFinished) "Quest complete" else Fmt.dayTime(d.session.startedAt), accent = HunterColors.MonarchViolet) {
+                val missed = d.session.missedSets
+                val title = when {
+                    !justFinished -> Fmt.dayTime(d.session.startedAt)
+                    missed > 0 -> "Workout saved · $missed set${if (missed == 1) "" else "s"} left undone"
+                    else -> "Quest complete"
+                }
+                SystemPanel(title = title, accent = if (justFinished && missed > 0) HunterColors.Warning else HunterColors.MonarchViolet) {
                     if (justFinished) {
                         Text(Fmt.dayTime(d.session.startedAt), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))

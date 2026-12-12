@@ -1,9 +1,9 @@
 package app.huntersystem.domain
 
 /**
- * How much of a finished workout was cleared. [planned] is how many sets the workout held when you finished
- * (ticked or not, warm-up and cool-down routines excluded); [done] is how many were ticked.
- * Workouts saved before v1.2.0 have planned = 0 and count as cleared.
+ * How much of a finished workout was cleared. [planned] = the sets it holds now plus the ones left unticked at
+ * finish (warm-up and cool-down routines excluded); [done] = ticked sets. Workouts from before v1.2.0 have no
+ * missed sets and count as cleared.
  */
 data class SessionSets(val planned: Int, val done: Int) {
     val cleared: Boolean get() = planned == 0 || done >= planned

@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import app.huntersystem.domain.ChallengeStatus
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
@@ -103,6 +104,10 @@ class TodayViewModel(private val c: AppContainer) : ViewModel() {
     val events: StateFlow<List<SystemEvent>> = c.ranks.state.map { it?.events.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Today's daily and this week's weekly System challenge. */
+    val challenges: StateFlow<Pair<ChallengeStatus, ChallengeStatus>?> = c.ranks.state.map { s -> s?.let { it.daily to it.weekly } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     init {
         viewModelScope.launch { c.ranks.initIfNeeded() }
     }
@@ -143,6 +148,7 @@ fun TodayScreen(
     val ui by vm.ui.collectAsStateWithLifecycle()
     val plan by vm.plan.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
+    val challenges by vm.challenges.collectAsStateWithLifecycle()
     val target = ui.profile?.sessionsPerWeekTarget ?: 4
 
     LazyColumn(
@@ -198,6 +204,12 @@ fun TodayScreen(
                     onResume = onStartWorkout,
                     onVenue = vm::setVenue,
                 )
+            }
+        }
+        challenges?.let { (daily, weekly) ->
+            item(key = "challenges") {
+                val today = WorkoutRepository.today()
+                ChallengesPanel(daily, weekly, weekDaysLeft = (weekly.challenge.start + 6 - today + 1).toInt())
             }
         }
         item { TrackerCards(day = WorkoutRepository.today(), onOpenFoods = onOpenFoods) }

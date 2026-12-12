@@ -60,8 +60,13 @@ data class SessionEntity(
     val volumeKg: Double = 0.0,
     /** Local calendar day (days since 1970-01-01) the session started on. */
     val epochDay: Long,
-    /** Sets the workout held when it was finished, ticked or not (routines excluded). 0 = saved before v1.2.0. */
+    /** v1.2.0 only: sets held at finish. Replaced by [missedSets] in v1.3.0 and no longer read. */
     val plannedSets: Int = 0,
+    /**
+     * Sets left unticked when the workout was finished (routines excluded), so the quest knows what wasn't done.
+     * Sets added later while editing count as making them up and lower this.
+     */
+    val missedSets: Int = 0,
 ) {
     companion object {
         const val ACTIVE = "ACTIVE"
@@ -161,8 +166,10 @@ data class DoneSetRow(
     val distanceKm: Double,
 )
 
+data class DayExerciseSetsRow(val epochDay: Long, val exerciseId: String, val sets: Int, val seconds: Int)
+
 /** One finished workout's set counts, for quest progress. */
-data class SessionSetsRow(val epochDay: Long, val plannedSets: Int, val doneSets: Int)
+data class SessionSetsRow(val epochDay: Long, val missedSets: Int, val allSets: Int, val doneSets: Int)
 
 // ---------------------------------------------------------------- Trackers (DB version 2)
 

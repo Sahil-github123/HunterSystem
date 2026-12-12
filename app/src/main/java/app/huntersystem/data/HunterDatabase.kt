@@ -40,7 +40,7 @@ abstract class HunterDatabase : RoomDatabase() {
 
     companion object {
         const val FILE_NAME = "hunter.db"
-        const val VERSION = 5
+        const val VERSION = 6
 
         /** v1 -> v2: protein/water target overrides, tracker tables and weekly summaries. Keeps all existing data. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -112,9 +112,24 @@ abstract class HunterDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v5 -> v6: track sets left undone instead of sets planned, so deleting or adding sets while editing moves the
+         * quest the right way. Existing workouts: missed = planned at finish - sets kept (routines excluded).
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `workout_session` ADD COLUMN `missedSets` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "UPDATE `workout_session` SET `missedSets` = MAX(0, `plannedSets` - (SELECT COUNT(*) FROM `exercise_set` es " +
+                        "JOIN `session_exercise` se ON se.id = es.sessionExerciseId " +
+                        "WHERE se.sessionId = `workout_session`.id AND se.exerciseId NOT LIKE 'routine%')) WHERE `plannedSets` > 0"
+                )
+            }
+        }
+
         fun create(context: Context): HunterDatabase =
             Room.databaseBuilder(context, HunterDatabase::class.java, FILE_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

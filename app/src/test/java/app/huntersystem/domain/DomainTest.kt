@@ -489,4 +489,40 @@ class DomainTest {
         assertEquals(ReminderSettings(), ReminderSettings.decode("not json"))
         assertEquals("Every 1.5 h, 09:00–21:00", ReminderSchedule.waterText(s.copy(waterEveryMin = 90)))
     }
+
+    // ---------------------------------------------------------------- Phase 9: System challenges
+
+    @Test
+    fun systemChallenges() {
+        val setup = ChallengeSetup(TrackerFlags(protein = true, water = true, sleep = true), Goal.BUILD_MUSCLE, 120, { if (it) 3500 else 3000 })
+        // Stable: the same day always gives the same challenge, and it never repeats yesterday's.
+        assertEquals(Challenges.daily(500, setup), Challenges.daily(500, setup))
+        (1L..60L).forEach { d -> assertTrue(Challenges.daily(d, setup).kind != Challenges.daily(d - 1, setup).kind) }
+        // Variety over two months.
+        assertTrue((1L..60L).map { Challenges.daily(it, setup).kind }.toSet().size >= 4)
+        // Trackers that are off never show up.
+        val noTrackers = setup.copy(on = TrackerFlags(false, false, false))
+        (1L..60L).forEach { d ->
+            assertTrue(Challenges.daily(d, noTrackers).kind in setOf(ChallengeKind.MOBILITY, ChallengeKind.CARDIO))
+        }
+        // A day that meets everything clears its daily challenge, whichever it is.
+        val all = DayFacts(100, workouts = 1, kcal = 400.0, proteinG = 150.0, waterMl = 4000, sleep = Rating.GOOD, strengthSets = 20, cardioMin = 40, mobilityMin = 15)
+        assertTrue(Challenges.dailyStatus(all, 100, setup).done)
+        assertFalse(Challenges.dailyStatus(DayFacts(100), 100, setup).done)
+        // XP: +25 for the day, +100 when the week's challenge is met too.
+        val monday = Retention.weekStart(100)
+        val week = (monday..monday + 6).map { all.copy(epochDay = it) }
+        assertTrue(Challenges.weeklyStatus(week, monday, setup).done)
+        val (daily, weekly) = Challenges.xp(week, monday + 6, setup)
+        assertEquals(7 * Challenges.DAILY_XP, daily.values.sum())
+        assertEquals(Challenges.WEEKLY_XP, weekly.getValue(monday))
+        // Scoring adds them only when asked, so old totals don't change.
+        val water = { _: Boolean -> 3000 }
+        val plain = Scoring.score(week, monday + 6, setup.on, 3, 120, water)
+        val withC = Scoring.score(week, monday + 6, setup.on, 3, 120, water, challenges = setup)
+        assertEquals(plain.total + 7 * Challenges.DAILY_XP + Challenges.WEEKLY_XP, withC.total)
+        assertEquals(7 * Challenges.DAILY_XP + Challenges.WEEKLY_XP, withC.challengeXp)
+        assertEquals(plain.trackerXp, withC.trackerXp)
+        assertEquals("1.2 / 3.0 L", ChallengeStatus(Challenges.daily(1, setup).copy(kind = ChallengeKind.WATER, target = 3.0, unit = "L"), 1.2).progressText)
+    }
 }

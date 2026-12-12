@@ -132,6 +132,8 @@ fun ProfileScreen(
         }
         item { SectionHeader("Data") }
         item { DataPanel(onReset = onDataReset) }
+        item { SectionHeader("Appearance") }
+        item { AppearanceRow() }
         item { SectionHeader("Reminders") }
         item {
             OutlinedButton(onClick = onOpenReminders, modifier = Modifier.fillMaxWidth().height(52.dp)) {

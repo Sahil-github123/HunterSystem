@@ -141,10 +141,12 @@ abstract class WorkoutDao {
     )
     abstract fun observeDayExercises(fromDay: Long): Flow<List<DayExercise>>
 
-    /** Planned vs ticked sets of each finished workout since [fromDay] (routines excluded). */
+    /** Missed, present and ticked sets of each finished workout since [fromDay] (routines excluded). */
     @Query(
         """
-        SELECT s.epochDay AS epochDay, s.plannedSets AS plannedSets,
+        SELECT s.epochDay AS epochDay, s.missedSets AS missedSets,
+            (SELECT COUNT(*) FROM exercise_set es JOIN session_exercise se ON se.id = es.sessionExerciseId
+             WHERE se.sessionId = s.id AND se.exerciseId NOT LIKE 'routine%') AS allSets,
             (SELECT COUNT(*) FROM exercise_set es JOIN session_exercise se ON se.id = es.sessionExerciseId
              WHERE se.sessionId = s.id AND es.done = 1 AND se.exerciseId NOT LIKE 'routine%') AS doneSets
         FROM workout_session s
@@ -161,6 +163,18 @@ abstract class WorkoutDao {
         """
     )
     abstract suspend fun countAllSets(sessionId: Long): Int
+
+    @Query("SELECT COUNT(*) > 0 FROM session_exercise WHERE id = :itemId AND exerciseId LIKE 'routine%'")
+    abstract suspend fun isRoutineItem(itemId: Long): Boolean
+
+    /** Ticked sets in a workout, routines excluded. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM exercise_set es JOIN session_exercise se ON se.id = es.sessionExerciseId
+        WHERE se.sessionId = :sessionId AND es.done = 1 AND se.exerciseId NOT LIKE 'routine%'
+        """
+    )
+    abstract suspend fun countDoneSets(sessionId: Long): Int
 
     // ---- Recap
     @Query("SELECT * FROM workout_session WHERE status = 'DONE' AND epochDay BETWEEN :from AND :to")
@@ -453,6 +467,19 @@ abstract class MaintenanceDao {
 interface RankDao {
     @Query("SELECT epochDay, COUNT(*) AS workouts, SUM(kcal) AS kcal FROM workout_session WHERE status = 'DONE' GROUP BY epochDay")
     fun observeWorkoutsByDay(): Flow<List<DayWorkouts>>
+
+    /** Ticked sets and seconds per day and exercise, for System challenges. */
+    @Query(
+        """
+        SELECT s.epochDay AS epochDay, se.exerciseId AS exerciseId, COUNT(*) AS sets, COALESCE(SUM(es.durationSec), 0) AS seconds
+        FROM exercise_set es
+        JOIN session_exercise se ON se.id = es.sessionExerciseId
+        JOIN workout_session s ON s.id = se.sessionId
+        WHERE s.status = 'DONE' AND es.done = 1
+        GROUP BY s.epochDay, se.exerciseId
+        """
+    )
+    fun observeDayExerciseSets(): Flow<List<DayExerciseSetsRow>>
 
     @Query("SELECT * FROM sleep_log ORDER BY loggedAt")
     fun observeAllSleep(): Flow<List<SleepLogEntity>>

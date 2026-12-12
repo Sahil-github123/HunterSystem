@@ -50,7 +50,7 @@ class PlanRepository(
 
     private val quests: Flow<Map<Long, QuestProgress>> =
         dao.observeSessionSets(Retention.weekStart(WorkoutRepository.today()))
-            .map { rows -> Quest.byDay(rows.map { it.epochDay to SessionSets(it.plannedSets, it.doneSets) }) }
+            .map { rows -> Quest.byDay(rows.map { it.epochDay to SessionSets(planned = it.allSets + it.missedSets, done = it.doneSets) }) }
 
     val today: Flow<TodayPlan?> = combine(
         profiles.profile, profiles.baselines, exercises.library, history, venueChoice,
