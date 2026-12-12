@@ -1,6 +1,8 @@
 package app.huntersystem.data
 
+import app.huntersystem.domain.Bests
 import app.huntersystem.domain.DayFacts
+import app.huntersystem.domain.Progress
 import app.huntersystem.domain.Retention
 import app.huntersystem.domain.Scoring
 import app.huntersystem.domain.Targets
@@ -50,6 +52,8 @@ data class BackupFile(
     val customRivals: List<CustomRivalEntity> = emptyList(),
     /** Rank clock start and last-seen state, so rivals don't restart after a restore. */
     val meta: List<MetaEntity> = emptyList(),
+    val bodyWeights: List<BodyWeightEntity> = emptyList(),
+    val exerciseRecords: List<ExerciseRecordEntity> = emptyList(),
 ) {
     val workoutCount: Int get() = sessions.count { it.status == SessionEntity.DONE }
 
@@ -174,7 +178,12 @@ class DataRepository(
         // A week can already have a summary if an old day was edited after an earlier roll-up: add to it.
         val existing = dao.summariesFor(fresh.map { it.weekStart }).associateBy { it.weekStart }
         val merged = fresh.map { w -> existing[w.weekStart]?.toDomain()?.merge(w) ?: w }
-        dao.applyRollUp(cutoff, merged.map { it.toEntity() })
+        // Keep each exercise's all-time bests, so records still compare against workouts older than 12 months.
+        val oldBests = itemsBySession.values.flatten().groupBy { it.item.exerciseId }
+            .mapValues { (_, items) -> Progress.bests(items.flatMap { it.sets }.filter { it.done }.map { it.toRow().log }) }
+        val prevRecords = dao.recordsFor(oldBests.keys.toList()).associateBy { it.exerciseId }
+        val records = oldBests.map { (id, b) -> (prevRecords[id]?.toBests()?.max(b) ?: b).toRecord(id) }
+        dao.applyRollUp(cutoff, merged.map { it.toEntity() }, records)
         merged.size
     }
 
@@ -206,6 +215,10 @@ class DataRepository(
             ignoreUnknownKeys = true
             encodeDefaults = true
         }
+
+        fun ExerciseRecordEntity.toBests() = Bests(heaviestKg, e1rmKg, mostReps, longestHoldSec, longestDurationSec, longestDistanceKm)
+
+        fun Bests.toRecord(id: String) = ExerciseRecordEntity(id, heaviestKg, e1rmKg, mostReps, longestHoldSec, longestDurationSec, longestDistanceKm)
 
         fun WeeklySummaryEntity.toDomain() = WeekSummary(
             weekStart = weekStart,

@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- No INTERNET permission: the app works fully offline and cannot send data anywhere. -->
+    <!-- Buzz when the rest timer between sets runs out. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:name=".HunterApp"

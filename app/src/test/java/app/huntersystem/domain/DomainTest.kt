@@ -373,4 +373,40 @@ class DomainTest {
 
     @Suppress("FunctionName")
     private fun LocalDate(y: Int, m: Int, d: Int): Long = java.time.LocalDate.of(y, m, d).toEpochDay()
+
+    // ---------------------------------------------------------------- Phase 7: progress & records
+
+    @Test
+    fun e1rmAndRecords() {
+        assertEquals(100.0, Progress.e1rm(100.0, 1), 0.0)
+        assertEquals(133.33, Progress.e1rm(100.0, 10), 0.01)
+        assertEquals(0.0, Progress.e1rm(100.0, 20), 0.0) // too many reps for a fair estimate
+        val before = Progress.bests(List(3) { SetLog(reps = 8, weightKg = 60.0) })
+        val now = Progress.bests(listOf(SetLog(reps = 8, weightKg = 62.5), SetLog(reps = 6, weightKg = 62.5)))
+        val recs = Progress.records(TrackingMode.WEIGHT_REPS, now, before)
+        assertEquals(listOf(RecordKind.E1RM, RecordKind.HEAVIEST), recs.map { it.kind })
+        assertEquals("62.5 kg", recs[1].value)
+        // First time ever: no records.
+        assertEquals(emptyList<Record>(), Progress.records(TrackingMode.WEIGHT_REPS, now, null))
+        // Bodyweight only counts reps.
+        assertEquals(listOf(RecordKind.MOST_REPS), Progress.records(TrackingMode.REPS, Bests(mostReps = 16), Bests(mostReps = 15)).map { it.kind })
+    }
+
+    @Test
+    fun progressPointsAndWeightTrend() {
+        val h = listOf(
+            SetHistory(1, 10, SetLog(reps = 10, weightKg = 40.0)), SetHistory(1, 10, SetLog(reps = 8, weightKg = 40.0)),
+            SetHistory(2, 12, SetLog(reps = 10, weightKg = 42.5)),
+        )
+        val kind = Progress.chartKind(TrackingMode.WEIGHT_REPS, h)
+        assertEquals(RecordKind.E1RM, kind)
+        val pts = Progress.points(kind, h)
+        assertEquals(listOf(10L, 12L), pts.map { it.epochDay })
+        assertTrue(pts[1].value > pts[0].value)
+        val w = listOf(WeightEntry(1, 70.0), WeightEntry(2, 72.0), WeightEntry(20, 68.0))
+        assertEquals(71.0, WeightTrend.smoothed(w)[1].kg, 0.001)
+        assertEquals(-3.0, WeightTrend.change(w, 7, 20)!!, 0.001)
+        assertEquals(90, RestRules.seconds(TrackingMode.WEIGHT_REPS, Goal.BUILD_MUSCLE))
+        assertEquals(null, RestRules.seconds(TrackingMode.DURATION, Goal.BUILD_MUSCLE))
+    }
 }

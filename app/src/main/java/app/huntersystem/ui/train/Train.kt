@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -44,7 +45,12 @@ class TrainViewModel(c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun TrainScreen(onStartWorkout: () -> Unit, onBrowseLibrary: () -> Unit, onOpenSession: (Long) -> Unit) {
+fun TrainScreen(
+    onStartWorkout: () -> Unit,
+    onBrowseLibrary: () -> Unit,
+    onOpenSession: (Long) -> Unit,
+    onOpenProgress: () -> Unit,
+) {
     val vm = hunterViewModel { TrainViewModel(it) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     LazyColumn(
@@ -65,6 +71,13 @@ fun TrainScreen(onStartWorkout: () -> Unit, onBrowseLibrary: () -> Unit, onOpenS
                 Icon(Icons.Filled.Search, contentDescription = null)
                 Spacer(Modifier.size(8.dp))
                 Text("Browse exercise library")
+            }
+        }
+        item {
+            OutlinedButton(onClick = onOpenProgress, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Icon(Icons.Filled.DateRange, contentDescription = null)
+                Spacer(Modifier.size(8.dp))
+                Text("Progress, records & body weight")
             }
         }
         item { SectionHeader("History") }

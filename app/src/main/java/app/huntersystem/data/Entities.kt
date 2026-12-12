@@ -247,3 +247,39 @@ data class MetaEntity(
 )
 
 data class DayWorkouts(val epochDay: Long, val workouts: Int, val kcal: Double)
+
+// ---------------------------------------------------------------- Progress & records (DB version 4)
+
+@Serializable
+@Entity(tableName = "body_weight", indices = [Index("epochDay")])
+data class BodyWeightEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val epochDay: Long,
+    val kg: Double,
+    val loggedAt: Long,
+)
+
+/** All-time bests per exercise from workouts already rolled up into weekly summaries (older than 12 months). */
+@Serializable
+@Entity(tableName = "exercise_record")
+data class ExerciseRecordEntity(
+    @PrimaryKey val exerciseId: String,
+    val heaviestKg: Double,
+    val e1rmKg: Double,
+    val mostReps: Int,
+    val longestHoldSec: Int,
+    val longestDurationSec: Int,
+    val longestDistanceKm: Double,
+)
+
+data class SetHistoryRow(
+    val sessionId: Long,
+    val epochDay: Long,
+    val startedAt: Long,
+    val reps: Int,
+    val weightKg: Double,
+    val durationSec: Int,
+    val distanceKm: Double,
+)
+
+data class ExerciseDone(val exerciseId: String, val sessions: Int, val lastDay: Long)

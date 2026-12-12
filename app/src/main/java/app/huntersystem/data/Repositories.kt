@@ -419,7 +419,7 @@ class WorkoutRepository(
     }
 }
 
-private fun SetEntity.toRow() = SetRow(id, position, SetLog(reps, weightKg, durationSec, distanceKm, done))
+internal fun SetEntity.toRow() = SetRow(id, position, SetLog(reps, weightKg, durationSec, distanceKm, done))
 
 private fun SetLog.toEntity(itemId: Long, position: Int, id: Long = 0) =
     SetEntity(id, itemId, position, reps, weightKg, durationSec, distanceKm, done)

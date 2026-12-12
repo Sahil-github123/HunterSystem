@@ -269,6 +269,8 @@ abstract class MaintenanceDao {
     @Query("SELECT * FROM weekly_summary ORDER BY weekStart") abstract suspend fun allSummaries(): List<WeeklySummaryEntity>
     @Query("SELECT * FROM custom_rival") abstract suspend fun allCustomRivals(): List<CustomRivalEntity>
     @Query("SELECT * FROM meta") abstract suspend fun allMeta(): List<MetaEntity>
+    @Query("SELECT * FROM body_weight") abstract suspend fun allWeights(): List<BodyWeightEntity>
+    @Query("SELECT * FROM exercise_record") abstract suspend fun allRecords(): List<ExerciseRecordEntity>
 
     @Transaction
     open suspend fun snapshot(exportedAt: Long, dbVersion: Int): BackupFile = BackupFile(
@@ -288,6 +290,8 @@ abstract class MaintenanceDao {
         weeklySummaries = allSummaries(),
         customRivals = allCustomRivals(),
         meta = allMeta(),
+        bodyWeights = allWeights(),
+        exerciseRecords = allRecords(),
     )
 
     // ---------------------------------------------------------------- insert (import)
@@ -305,6 +309,8 @@ abstract class MaintenanceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun upsertSummaries(e: List<WeeklySummaryEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertCustomRivals(e: List<CustomRivalEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertMeta(e: List<MetaEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun insertWeights(e: List<BodyWeightEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun upsertRecords(e: List<ExerciseRecordEntity>)
 
     // ---------------------------------------------------------------- delete everything
     @Query("DELETE FROM exercise_set") abstract suspend fun clearSets()
@@ -321,6 +327,8 @@ abstract class MaintenanceDao {
     @Query("DELETE FROM weekly_summary") abstract suspend fun clearSummaries()
     @Query("DELETE FROM custom_rival") abstract suspend fun clearCustomRivals()
     @Query("DELETE FROM meta") abstract suspend fun clearMeta()
+    @Query("DELETE FROM body_weight") abstract suspend fun clearWeights()
+    @Query("DELETE FROM exercise_record") abstract suspend fun clearRecords()
 
     @Transaction
     open suspend fun deleteEverything() {
@@ -339,6 +347,8 @@ abstract class MaintenanceDao {
         clearSummaries()
         clearCustomRivals()
         clearMeta()
+        clearWeights()
+        clearRecords()
     }
 
     /** All-or-nothing: if any row fails (e.g. a broken file), the transaction rolls back and nothing changes. */
@@ -359,6 +369,8 @@ abstract class MaintenanceDao {
         upsertSummaries(b.weeklySummaries)
         insertCustomRivals(b.customRivals)
         insertMeta(b.meta)
+        insertWeights(b.bodyWeights)
+        upsertRecords(b.exerciseRecords)
     }
 
     // ---------------------------------------------------------------- 12-month roll-up
@@ -375,6 +387,9 @@ abstract class MaintenanceDao {
     @Query("SELECT * FROM food_log WHERE epochDay < :cutoff") abstract suspend fun oldFoodLog(cutoff: Long): List<FoodLogEntity>
     @Query("SELECT * FROM water_log WHERE epochDay < :cutoff") abstract suspend fun oldWater(cutoff: Long): List<WaterLogEntity>
     @Query("SELECT * FROM sleep_log WHERE epochDay < :cutoff") abstract suspend fun oldSleep(cutoff: Long): List<SleepLogEntity>
+
+    @Query("SELECT * FROM exercise_record WHERE exerciseId IN (:ids)")
+    abstract suspend fun recordsFor(ids: List<String>): List<ExerciseRecordEntity>
 
     @Query("SELECT * FROM weekly_summary WHERE weekStart IN (:weeks)")
     abstract suspend fun summariesFor(weeks: List<Long>): List<WeeklySummaryEntity>
@@ -398,8 +413,9 @@ abstract class MaintenanceDao {
 
     /** Saves the week summaries and deletes the detail they replace, in one transaction. */
     @Transaction
-    open suspend fun applyRollUp(cutoff: Long, summaries: List<WeeklySummaryEntity>) {
+    open suspend fun applyRollUp(cutoff: Long, summaries: List<WeeklySummaryEntity>, records: List<ExerciseRecordEntity>) {
         upsertSummaries(summaries)
+        upsertRecords(records)
         deleteOldSets(cutoff)
         deleteOldItems(cutoff)
         deleteOldSessions(cutoff)
@@ -437,4 +453,47 @@ interface RankDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putMeta(items: List<MetaEntity>)
+}
+
+@Dao
+interface ProgressDao {
+    /** Every done set of one exercise from finished workouts, oldest first. */
+    @Query(
+        """
+        SELECT s.id AS sessionId, s.epochDay AS epochDay, s.startedAt AS startedAt,
+               es.reps AS reps, es.weightKg AS weightKg, es.durationSec AS durationSec, es.distanceKm AS distanceKm
+        FROM exercise_set es
+        JOIN session_exercise se ON se.id = es.sessionExerciseId
+        JOIN workout_session s ON s.id = se.sessionId
+        WHERE se.exerciseId = :exerciseId AND s.status = 'DONE' AND es.done = 1
+        ORDER BY s.startedAt, es.position
+        """
+    )
+    fun observeSets(exerciseId: String): Flow<List<SetHistoryRow>>
+
+    @Query(
+        """
+        SELECT se.exerciseId AS exerciseId, COUNT(DISTINCT se.sessionId) AS sessions, MAX(s.epochDay) AS lastDay
+        FROM session_exercise se JOIN workout_session s ON s.id = se.sessionId
+        WHERE s.status = 'DONE'
+        GROUP BY se.exerciseId
+        ORDER BY lastDay DESC
+        """
+    )
+    fun observeExercisesDone(): Flow<List<ExerciseDone>>
+
+    @Query("SELECT * FROM body_weight ORDER BY epochDay, loggedAt")
+    fun observeWeights(): Flow<List<BodyWeightEntity>>
+
+    @Insert
+    suspend fun insertWeight(e: BodyWeightEntity): Long
+
+    @Query("DELETE FROM body_weight WHERE epochDay = :day")
+    suspend fun deleteWeightOn(day: Long)
+
+    @Query("DELETE FROM body_weight WHERE id = :id")
+    suspend fun deleteWeight(id: Long)
+
+    @Query("SELECT * FROM exercise_record")
+    fun observeRecords(): Flow<List<ExerciseRecordEntity>>
 }

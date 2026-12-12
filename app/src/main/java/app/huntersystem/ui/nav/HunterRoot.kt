@@ -39,6 +39,8 @@ import app.huntersystem.ui.calendar.CalendarScreen
 import app.huntersystem.ui.calendar.DayScreen
 import app.huntersystem.ui.onboarding.OnboardingScreen
 import app.huntersystem.ui.profile.ProfileScreen
+import app.huntersystem.ui.progress.ExerciseProgressScreen
+import app.huntersystem.ui.progress.ProgressScreen
 import app.huntersystem.ui.rank.RankScreen
 import app.huntersystem.ui.about.AboutScreen
 import app.huntersystem.ui.recap.RecapScreen
@@ -68,6 +70,8 @@ object Routes {
     const val CALENDAR = "calendar"
     const val DAY = "day/{day}"
     const val FOOD = "food/{day}"
+    const val PROGRESS = "progress"
+    const val EXERCISE_PROGRESS = "progress/{id}"
 
     /** [sessionId] -1 = the live workout. */
     fun picker(add: Boolean, sessionId: Long = -1) = "picker/$add/$sessionId"
@@ -75,6 +79,7 @@ object Routes {
     fun edit(id: Long) = "edit/$id"
     fun day(epochDay: Long) = "day/$epochDay"
     fun food(epochDay: Long) = "food/$epochDay"
+    fun exerciseProgress(exerciseId: String) = "progress/$exerciseId"
 }
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -153,7 +158,15 @@ fun HunterRoot() {
                     onStartWorkout = { nav.navigate(Routes.SESSION) { launchSingleTop = true } },
                     onBrowseLibrary = { nav.navigate(Routes.picker(false)) },
                     onOpenSession = { nav.navigate(Routes.summary(it, false)) },
+                    onOpenProgress = { nav.navigate(Routes.PROGRESS) { launchSingleTop = true } },
                 )
+            }
+            composable(Routes.PROGRESS) {
+                ProgressScreen(onBack = { nav.popBackStack() }, onOpenExercise = { nav.navigate(Routes.exerciseProgress(it)) })
+            }
+            composable(Routes.EXERCISE_PROGRESS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                val id = entry.arguments?.getString("id").orEmpty()
+                ExerciseProgressScreen(exerciseId = id, onBack = { nav.popBackStack() })
             }
             composable(Routes.RANK) { RankScreen(onOpenRecap = { nav.navigate(Routes.RECAP) { launchSingleTop = true } }) }
             composable(Routes.ABOUT) { AboutScreen(onBack = { nav.popBackStack() }) }

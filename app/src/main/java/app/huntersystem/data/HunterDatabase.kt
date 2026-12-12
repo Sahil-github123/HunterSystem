@@ -23,6 +23,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WeeklySummaryEntity::class,
         CustomRivalEntity::class,
         MetaEntity::class,
+        BodyWeightEntity::class,
+        ExerciseRecordEntity::class,
     ],
     version = HunterDatabase.VERSION,
     exportSchema = true,
@@ -34,10 +36,11 @@ abstract class HunterDatabase : RoomDatabase() {
     abstract fun trackerDao(): TrackerDao
     abstract fun maintenanceDao(): MaintenanceDao
     abstract fun rankDao(): RankDao
+    abstract fun progressDao(): ProgressDao
 
     companion object {
         const val FILE_NAME = "hunter.db"
-        const val VERSION = 3
+        const val VERSION = 4
 
         /** v1 -> v2: protein/water target overrides, tracker tables and weekly summaries. Keeps all existing data. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -86,9 +89,25 @@ abstract class HunterDatabase : RoomDatabase() {
             }
         }
 
+        /** v3 -> v4: body-weight log and archived all-time exercise bests. Keeps all existing data. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `body_weight` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `epochDay` INTEGER NOT NULL, " +
+                        "`kg` REAL NOT NULL, `loggedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_body_weight_epochDay` ON `body_weight` (`epochDay`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `exercise_record` (`exerciseId` TEXT NOT NULL, `heaviestKg` REAL NOT NULL, `e1rmKg` REAL NOT NULL, " +
+                        "`mostReps` INTEGER NOT NULL, `longestHoldSec` INTEGER NOT NULL, `longestDurationSec` INTEGER NOT NULL, " +
+                        "`longestDistanceKm` REAL NOT NULL, PRIMARY KEY(`exerciseId`))"
+                )
+            }
+        }
+
         fun create(context: Context): HunterDatabase =
             Room.databaseBuilder(context, HunterDatabase::class.java, FILE_NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

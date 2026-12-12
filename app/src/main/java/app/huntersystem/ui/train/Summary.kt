@@ -49,6 +49,7 @@ import app.huntersystem.data.SessionDetail
 import app.huntersystem.data.SessionItem
 import app.huntersystem.domain.CalorieCalculator
 import app.huntersystem.domain.ExerciseLibrary
+import app.huntersystem.domain.Record
 import app.huntersystem.domain.Routines
 import app.huntersystem.domain.SetLog
 import app.huntersystem.domain.TrackingMode
@@ -71,6 +72,12 @@ class SummaryViewModel(private val c: AppContainer, private val sessionId: Long)
     val library: StateFlow<ExerciseLibrary?> = c.exercises.library
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Personal records this workout set, compared only with workouts that started before it. */
+    val records: StateFlow<List<Pair<String, Record>>> = c.workouts.detail(sessionId).map { d ->
+        if (d == null) emptyList()
+        else c.progress.recordsIn(sessionId, d.session.startedAt, d.items.map { it.exercise.id })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     fun logCoolDown(seconds: Int) = viewModelScope.launch {
         c.workouts.logRoutine(sessionId, Routines.COOL_DOWN_ID, seconds)
     }
@@ -90,6 +97,7 @@ fun SummaryScreen(sessionId: Long, justFinished: Boolean, onClose: () -> Unit, o
     val vm = hunterViewModel(key = "summary_$sessionId") { SummaryViewModel(it, sessionId) }
     val loaded by vm.detail.collectAsStateWithLifecycle()
     val library by vm.library.collectAsStateWithLifecycle()
+    val records by vm.records.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var editDuration by remember { mutableStateOf(false) }
@@ -166,6 +174,21 @@ fun SummaryScreen(sessionId: Long, justFinished: Boolean, onClose: () -> Unit, o
                     if (extra.isNotEmpty()) {
                         Spacer(Modifier.height(10.dp))
                         Text(extra.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            if (records.isNotEmpty()) {
+                item {
+                    SystemPanel(title = if (records.size == 1) "New record" else "${records.size} new records", accent = HunterColors.Warning) {
+                        records.forEachIndexed { i, (name, r) ->
+                            if (i > 0) Spacer(Modifier.height(10.dp))
+                            Text("🏆 $name", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "${r.kind.label}: ${r.value}  (was ${r.previous})",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

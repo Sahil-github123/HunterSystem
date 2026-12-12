@@ -35,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -59,6 +60,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.huntersystem.AppContainer
+import app.huntersystem.RestState
+import app.huntersystem.domain.Goal
+import app.huntersystem.domain.RestRules
 import app.huntersystem.data.SessionDetail
 import app.huntersystem.data.SessionEntity
 import app.huntersystem.data.SessionItem
@@ -81,6 +85,7 @@ import app.huntersystem.ui.theme.HunterColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -96,7 +101,22 @@ class SessionViewModel(private val c: AppContainer, val editId: Long?) : ViewMod
     val library: StateFlow<ExerciseLibrary?> = c.exercises.library
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** The rest countdown between sets (live workouts only). */
+    val rest: StateFlow<RestState?> = c.restTimer.state
+
     private var startRequested = false
+
+    /** A set was just ticked in the live workout: start resting for the exercise's default time. */
+    fun startRest(item: SessionItem) {
+        if (editId != null) return
+        viewModelScope.launch {
+            val goal = c.profiles.profile.first()?.goal ?: Goal.BUILD_MUSCLE
+            RestRules.seconds(item.exercise.mode, goal)?.let { c.restTimer.start(item.exercise.name, it) }
+        }
+    }
+
+    fun adjustRest(deltaSec: Int) = c.restTimer.adjust(deltaSec)
+    fun skipRest() = c.restTimer.skip()
 
     fun ensureStarted() {
         if (editId != null || startRequested) return
@@ -121,10 +141,12 @@ class SessionViewModel(private val c: AppContainer, val editId: Long?) : ViewMod
 
     /** Finishing a live workout, or saving an edited one. Calls back with null if the workout ended up empty. */
     fun finish(sessionId: Long, minutes: Int? = null, onDone: (Long?) -> Unit) = viewModelScope.launch {
+        if (editId == null) c.restTimer.skip()
         onDone(c.workouts.finish(sessionId, minutes))
     }
 
     fun discard(sessionId: Long, onDone: () -> Unit) = viewModelScope.launch {
+        if (editId == null) c.restTimer.skip()
         c.workouts.delete(sessionId)
         onDone()
     }
@@ -146,6 +168,7 @@ fun SessionScreen(
     LaunchedEffect(Unit) { vm.ensureStarted() }
     val loaded by vm.detail.collectAsStateWithLifecycle()
     val library by vm.library.collectAsStateWithLifecycle()
+    val rest by vm.rest.collectAsStateWithLifecycle()
     val detail = loaded?.value
 
     var menu by remember { mutableStateOf(false) }
@@ -216,8 +239,13 @@ fun SessionScreen(
         bottomBar = {
             if (detail != null) {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 2.dp) {
+                  Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                    val r = rest
+                    if (!editMode && r != null) {
+                        RestBar(r, now, onAdjust = vm::adjustRest, onSkip = vm::skipRest)
+                    }
                     Row(
-                        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         OutlinedButton(onClick = { onAddExercise(detail.session.id) }, modifier = Modifier.weight(1f).height(52.dp)) {
@@ -231,6 +259,7 @@ fun SessionScreen(
                             modifier = Modifier.weight(1f).height(52.dp),
                         ) { Text(if (editMode) "Save" else "Finish") }
                     }
+                  }
                 }
             }
         },
@@ -307,6 +336,7 @@ fun SessionScreen(
                     item = item,
                     weightKg = detail.session.bodyWeightKg,
                     onUpdate = { row -> vm.updateSet(sessionId, item.itemId, row) },
+                    onSetDone = { vm.startRest(item) },
                     onAddSet = { vm.addSet(sessionId, item.itemId) },
                     onDeleteSet = { vm.deleteSet(sessionId, it) },
                     onRemove = { vm.removeExercise(sessionId, item.itemId) },
@@ -428,6 +458,7 @@ private fun ExerciseCard(
     item: SessionItem,
     weightKg: Double,
     onUpdate: (SetRow) -> Unit,
+    onSetDone: () -> Unit,
     onAddSet: () -> Unit,
     onDeleteSet: (Long) -> Unit,
     onRemove: () -> Unit,
@@ -462,7 +493,10 @@ private fun ExerciseCard(
                     row = row,
                     onChange = onUpdate,
                     onToggleDone = {
-                        if (!row.log.done) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (!row.log.done) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onSetDone()
+                        }
                         onUpdate(row.copy(log = row.log.copy(done = !row.log.done)))
                     },
                     onDelete = { onDeleteSet(row.id) },
@@ -548,5 +582,34 @@ private fun SetRowView(
             }
         }
         DoneTick(log.done, onToggleDone)
+    }
+}
+
+/** Rest countdown above the workout's action bar: time left, a bar that drains, and quick adjustments. */
+@Composable
+private fun RestBar(rest: RestState, now: Long, onAdjust: (Int) -> Unit, onSkip: () -> Unit) {
+    val leftSec = ((rest.endsAt - now + 999) / 1000).coerceAtLeast(0L)
+    val fraction = (leftSec.toFloat() / rest.totalSec.coerceAtLeast(1)).coerceIn(0f, 1f)
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Rest · ${Fmt.clock(leftSec)}", style = MaterialTheme.typography.titleMedium, color = HunterColors.SystemBlue)
+                Text(
+                    "after ${rest.exerciseName}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            TextButton(onClick = { onAdjust(-RestRules.STEP_SEC) }) { Text("−${RestRules.STEP_SEC}s") }
+            TextButton(onClick = { onAdjust(RestRules.STEP_SEC) }) { Text("+${RestRules.STEP_SEC}s") }
+            TextButton(onClick = onSkip) { Text("Skip") }
+        }
+        LinearProgressIndicator(
+            progress = { fraction },
+            modifier = Modifier.fillMaxWidth().padding(end = 8.dp, top = 4.dp).height(4.dp),
+            color = HunterColors.SystemBlue,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
     }
 }
