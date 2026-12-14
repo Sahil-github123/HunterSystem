@@ -525,4 +525,22 @@ class DomainTest {
         assertEquals(plain.trackerXp, withC.trackerXp)
         assertEquals("1.2 / 3.0 L", ChallengeStatus(Challenges.daily(1, setup).copy(kind = ChallengeKind.WATER, target = 3.0, unit = "L"), 1.2).progressText)
     }
+
+    @Test
+    fun rivalRanksAndProfiles() {
+        val file = Rivals.parse(File("src/main/assets/rivals.json").readText())
+        val start = file.rivals.associate { it.id to Ranks.of(it.startXp).tier.code }
+        assertEquals("E", start["mumen_rider"])
+        assertEquals("A", start["yuji_itadori"])
+        assertEquals("S", start["cha_hae_in"])
+        assertEquals("National", start["satoru_gojo"])
+        assertEquals("Monarch", start["sung_jinwoo"])
+        assertEquals("Monarch", start["saitama"])
+        // Every built-in character has a full radar profile.
+        file.rivals.forEach { r -> assertEquals(StatKind.entries.size, Rivals.statsOf(r).size) }
+        assertEquals(100, Rivals.statsOf(file.rivals.first { it.id == "saitama" }).getValue(StatKind.STR))
+        // Custom rivals get an even profile from their pace.
+        val custom = Rival(id = "c", name = "Friend", startXp = 0, xpPerWeek = 700, custom = true)
+        assertEquals(setOf(77), Rivals.statsOf(custom).values.toSet())
+    }
 }

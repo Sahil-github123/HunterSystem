@@ -236,6 +236,8 @@ data class Rival(
     /** Shown when they pass you. */
     val onPassing: String = "",
     val custom: Boolean = false,
+    /** Character stat profile for the radar, 0–100 by stat tag (STR, STA, FLX, DIS, VIT, GRW). */
+    val stats: Map<String, Int> = emptyMap(),
 )
 
 @Serializable
@@ -253,6 +255,9 @@ object Rivals {
         file.rivals.forEach { r ->
             if (r.xpPerWeek < 0 || r.startXp < 0) add("${r.id}: negative XP")
             if (!Regex("#[0-9A-Fa-f]{6}").matches(r.color)) add("${r.id}: bad colour ${r.color}")
+            val missing = StatKind.entries.map { it.tag } - r.stats.keys
+            if (missing.isNotEmpty()) add("${r.id}: missing stats $missing")
+            if (r.stats.values.any { it !in 0..100 }) add("${r.id}: stat outside 0–100")
         }
     }
 
@@ -260,6 +265,15 @@ object Rivals {
      * A rival's XP [days] after you started: head start + pace, plus a small wobble so the board isn't a
      * straight line. The wobble's slope is always smaller than the pace, so a rival's XP never goes down.
      */
+    /**
+     * A rival's radar profile. Built-in characters have one in rivals.json; custom rivals get an even
+     * profile from their pace (700 XP a week ≈ 78 on every stat).
+     */
+    fun statsOf(r: Rival): Map<StatKind, Int> {
+        val even = (r.xpPerWeek / 9).coerceIn(15, 95)
+        return StatKind.entries.associateWith { k -> (r.stats[k.tag] ?: even).coerceIn(0, 100) }
+    }
+
     fun xpAt(r: Rival, days: Long): Int = xpAt(r, days.toDouble())
 
     /** Same, for a fractional number of days, so the board can move minute by minute. */

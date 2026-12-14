@@ -1,6 +1,6 @@
 # Hunter System: project state
 
-_Last updated: end of Phase 9 (v1.3.0), 13 Dec 2026_
+_Last updated: v1.3.1 (rival radars), 14 Dec 2026_
 
 Repo: github.com/Sahil-github123/HunterSystem (branch `main`).
 
@@ -43,6 +43,7 @@ Repo: github.com/Sahil-github123/HunterSystem (branch `main`).
 - **Hunter stats (Phase 8):** `domain/Stats.kt`. Six 0–100 scores for the last 28 days (at least 7 for a new user), drawn as a radar on the Rank tab with the previous 28 days as a dashed outline. STR 16 strength sets/week, STA 150 min cardio+sport/week, FLX 30 min warm-up/cool-down/stretch/week, DIS workout days vs weekly target, VIT share of days hitting protein/water/good sleep (only trackers that are on; hidden if all off), GRW 1.5 records/week. Grades S 90+, A 75+, B 60+, C 40+, D 20+, E. Separate from XP.
 - **Reminders (Phase 8):** `domain/Reminders.kt` (settings + next-time maths) and `reminders/` (alarms, notifications, receivers). Settings live in `meta` under key `reminders` as JSON, so backups carry them. All off by default. Workout (on TRAIN/SPORT days if not trained, default 18:00), water (every 2 h 09:00–21:00 until target), protein (20:00 if short), log sleep (09:00 if not logged), weigh-in (Mondays 08:00 if not logged). Inexact alarms (`setAndAllowWhileIdle`), so no exact-alarm permission; may arrive a few minutes late. Re-booked on app start, settings change, reboot, update and clock change. Needs POST_NOTIFICATIONS on Android 13+.
 - **System challenges (Phase 9):** `domain/Challenges.kt`. One daily (+25 XP) and one weekly (+100 XP) challenge, picked from the date (shuffled blocks, never the same daily challenge two days running) and checked against the logs, so nothing is stored or claimed. Daily pool (all doable on rest days): protein target, water target, good sleep, 10 min mobility, 20 min cardio (30 if losing weight). Weekly pool: protein/water on 5 days, good sleep 4 nights, cardio minutes (90/150), strength sets (50 build / 35 other), 45 min mobility, workout kcal (1500/2000). Trackers that are off are left out. XP is part of Hunter Rank (`ScoreBreakdown.challengeXp`) and of the 12-month archive. Recap's "XP earned" doesn't include it yet.
+- **Rival roster v2 (v1.3.1):** head starts re-tiered by canon power, so each character starts in their rank: E Mumen Rider; D Yoo Jinho; C Ochaco, Nobara; B Megumi; A Nanami, Yuji, Shoto, Maki, Bakugo, Genos; S Izuku, Baek Yoonho, Cha Hae-In, Go Gunhee, Endeavor, Toji; National All Might, Thomas Andre, Tatsumaki, Garou, Sukuna, Gojo; Monarch Sung Jinwoo, Saitama. Paces 250–750 XP/week. Each has a `stats` profile (STR, STA, FLX, DIS, VIT, GRW, 0–100) shown as a radar when you tap them, with your own stats as a dashed outline. Custom rivals get an even profile from their pace (pace ÷ 9, 15–95).
 - **Theme (Phase 9):** Profile → Appearance: Dark (default), Light, Follow phone. Stored in SharedPreferences (`AppSettings`), not the database, so it applies before the first frame and isn't in backups. `HunterColors` are theme-aware getters; accents are darker on light. Recap slides and the widget stay dark by design.
 - **Widget (Phase 9):** `widget/HunterWidget.kt` (RemoteViews, no extra library). Shows rank + XP bar, today's quest line, daily challenge + bar, kcal/protein/water, and a "+ 250 ml" button that logs water. Refreshes every 30 min, when you leave the app, and after the button.
 - **Sleep rating:** duration 7–9 h good, 6–7 / 9–10 h fair, else poor; timing by sleep midpoint (00:00–05:00 good). The timing window is an app rule of thumb. A night is filed under the day you woke up.
@@ -73,7 +74,7 @@ HunterSystem/
     widget/                            home-screen widget (HunterWidget.kt) + res/layout/widget_hunter.xml
     ui/
       theme/ components/ nav/ onboarding/ today/ train/ profile/ calendar/ trackers/ rank/ recap/ about/ progress/ reminders/
-  app/src/test/.../DomainTest.kt       31 unit tests for the maths, routines, trackers, roll-up, recommender, Hunter Rank, Recap, progress, quests, stats, reminders and challenges
+  app/src/test/.../DomainTest.kt       32 unit tests for the maths, routines, trackers, roll-up, recommender, Hunter Rank, Recap, progress, quests, stats, reminders, challenges and rivals
   docs/PROJECT_STATE.md                this file
 ```
 
@@ -97,6 +98,7 @@ HunterSystem/
 - **Phase 3:** Today's quest card with the week strip (✓ done, ● planned, ★ sport, – rest), today's exercises with sets/reps/kg and the reason for each, time and kcal estimate, one-tap start that pre-fills the workout, rest-day reason with "Train anyway", Gym/Home switch, "How your plan works" info.
 - **Phase 4:** Rank tab (status panel with rank, title, XP bar, weekly XP, pace, week streak; leaderboard with catch-up estimates; custom rivals; 14 badges; gallery avatar; "How scoring works"); system messages for rank-ups and overtakes.
 - **Phase 5:** About & Methods page (calories, protein, water, sleep, plan, Hunter Rank, disclaimers, privacy, version and licences); Recap with three periods; live rival XP; photos for you and rivals; drawn emblems, badges and medals.
+- **v1.3.1:** rival radar charts (tap a rival; your stats overlaid) and the roster re-ranked (Yuji now starts in A, Gojo/Sukuna National, Jinwoo/Saitama Monarch).
 - **Phase 9 / v1.3.0:** quest tracking reworked (missed sets; edits and deletions move it correctly; finish summary no longer says "Quest complete" after a partial workout); daily and weekly System challenges on Today with XP; Light / Follow-phone theme; home-screen widget with "+ water".
 - **Phase 8 / v1.2.0:** quest only "complete" when every set is ticked (else "Quest incomplete: X of Y sets", ◐ in the week strip); tab taps return to the tab's main page; Hunter stats radar on Rank; Profile → Reminders (5 reminders, test notification, notification-permission prompt); About & Methods gains stats and records/rest sections.
 - **Phase 7 / v1.1.0:** Train → "Progress, records & body weight": body-weight log with a 7-day average chart and 30-day change; every exercise you've done with a tap-to-inspect trend chart, all-time records and full history; "New record" panel on the workout summary; rest timer between sets with ±15 s, Skip and vibration.

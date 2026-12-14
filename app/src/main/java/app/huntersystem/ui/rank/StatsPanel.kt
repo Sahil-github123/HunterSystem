@@ -113,7 +113,7 @@ fun StatsPanel(sheet: StatSheet, weeklyTarget: Int) {
 }
 
 @Composable
-private fun LegendLine(color: Color, dashed: Boolean) {
+internal fun LegendLine(color: Color, dashed: Boolean) {
     Canvas(Modifier.size(width = 18.dp, height = 8.dp)) {
         drawLine(
             color,

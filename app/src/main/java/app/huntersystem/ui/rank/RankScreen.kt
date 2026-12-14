@@ -66,6 +66,13 @@ import app.huntersystem.domain.RankInfo
 import app.huntersystem.domain.RecapPeriod
 import app.huntersystem.domain.ScoreRules
 import app.huntersystem.domain.StatSheet
+import app.huntersystem.domain.StatRules
+import app.huntersystem.domain.Rival
+import app.huntersystem.domain.Rivals
+import app.huntersystem.ui.components.RadarAxis
+import app.huntersystem.ui.components.RadarChart
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import app.huntersystem.domain.SystemEvent
 import app.huntersystem.ui.components.InfoDialog
 import app.huntersystem.ui.components.NumberStepper
@@ -157,7 +164,7 @@ fun RankScreen(onOpenRecap: () -> Unit) {
         item {
             OutlinedButton(onClick = onOpenRecap, modifier = Modifier.fillMaxWidth()) { Text("View your Recap: last 6 months · this year") }
         }
-        item { SectionHeader("Leaderboard") }
+        item { SectionHeader("Leaderboard · tap anyone for their stats") }
         items(s.board, key = { it.id }) { row ->
             val pos = s.board.indexOf(row) + 1
             BoardItem(pos, row, rememberPhoto(row.photo, s.photoVersion)) { openRow = row }
@@ -188,7 +195,7 @@ fun RankScreen(onOpenRecap: () -> Unit) {
     }
     openRow?.let { row ->
         RivalDialog(
-            row, s?.score?.pacePerWeek ?: 0,
+            row, s?.score?.pacePerWeek ?: 0, stats,
             onSetPhoto = { openRow = null; pickPhoto(row.id) },
             onRemovePhoto = { vm.removePhoto(row.id); openRow = null },
             onDelete = { vm.deleteRival(row.id); openRow = null },
@@ -336,16 +343,35 @@ private fun EventLine(headline: String, line: String, name: String, color: Strin
 }
 
 @Composable
-private fun RivalDialog(row: BoardRow, myPace: Int, onSetPhoto: () -> Unit, onRemovePhoto: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+private fun RivalDialog(
+    row: BoardRow,
+    myPace: Int,
+    mine: StatSheet?,
+    onSetPhoto: () -> Unit,
+    onRemovePhoto: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val r = row.rival
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(row.name) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (r == null) {
                     Text("That's you. Your pace is $myPace XP a week over the last ${ScoreRules.PACE_DAYS} days.")
+                    if (mine != null) {
+                        RadarChart(
+                            axes = mine.current.map { RadarAxis(it.kind.tag, it.score, null) },
+                            color = HunterColors.MonarchViolet,
+                            selected = null,
+                            onSelect = {},
+                            height = 220,
+                        )
+                        Text("Your Hunter stats for the last ${mine.days} days. Overall ${StatRules.grade(mine.overall)} · ${mine.overall}.", style = MaterialTheme.typography.bodySmall)
+                    }
                 } else {
+                    RivalRadar(r, row.name, mine)
                     if (r.series.isNotBlank()) Text(r.series, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (r.blurb.isNotBlank()) Text(r.blurb)
                     Text("Rank ${row.rank.label} · ${"%,d".format(row.xp)} XP")
@@ -401,3 +427,43 @@ private fun AddRivalDialog(onDismiss: () -> Unit, onAdd: (String, Int, Int) -> U
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+/** The character's stat profile (filled, in their colour) with yours as a dashed outline for comparison. */
+@Composable
+private fun RivalRadar(r: Rival, name: String, mine: StatSheet?) {
+    val theirs = Rivals.statsOf(r)
+    // Compare on the stats you have (Vitality is hidden when all your trackers are off).
+    val kinds = mine?.current?.map { it.kind } ?: theirs.keys.toList()
+    var selected by remember { mutableStateOf<Int?>(null) }
+    val color = hexColor(r.color).let { if (HunterColors.light) androidx.compose.ui.graphics.lerp(it, Color.Black, 0.25f) else it }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        LegendLine(color, dashed = false)
+        Text(name, style = MaterialTheme.typography.labelMedium)
+        if (mine != null) {
+            Spacer(Modifier.width(10.dp))
+            LegendLine(MaterialTheme.colorScheme.onSurfaceVariant, dashed = true)
+            Text("You", style = MaterialTheme.typography.labelMedium)
+        }
+    }
+    RadarChart(
+        axes = kinds.map { k -> RadarAxis(k.tag, theirs.getValue(k), mine?.scoreOf(k)) },
+        color = color,
+        selected = selected,
+        onSelect = { selected = if (selected == it) null else it },
+        height = 220,
+    )
+    selected?.let { i ->
+        val k = kinds[i]
+        val me = mine?.scoreOf(k)
+        Text(
+            "${k.label}: $name ${theirs.getValue(k)}" + (me?.let { " · you $it" } ?: ""),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (r.custom) {
+        Text("Custom rivals get an even profile from their pace.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun StatSheet.scoreOf(k: app.huntersystem.domain.StatKind): Int? = current.firstOrNull { it.kind == k }?.score
